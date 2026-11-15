@@ -216,7 +216,7 @@ static char *skill_text(const ProgressItem *item, ProgressSkill skill)
 static char *info_text(const ProgressItem *item)
 {
     if (item->last_seen == 0)
-        return g_strdup(item->bump > 0 ? "never answered, bumped" : "never answered");
+        return g_strdup("never answered");
 
     int correct = 0;
     for (int i = 0; i < 8; i++)
@@ -226,9 +226,8 @@ static char *info_text(const ProgressItem *item)
     char *due = days_left <= 0.0 ? g_strdup("due") : g_strdup_printf("due in %.0f d", ceil(days_left));
     char *reading = skill_text(item, PROGRESS_SKILL_READING);
     char *listening = skill_text(item, PROGRESS_SKILL_LISTENING);
-    char *text = g_strdup_printf("%d/8 correct (reading %s, listening %s), interval %.0f d, ease %.2f, %s%s",
-                                 correct, reading, listening, item->interval, item->ease, due,
-                                 item->bump > 0 ? ", bumped" : "");
+    char *text = g_strdup_printf("%d/8 correct (reading %s, listening %s), interval %.0f d, ease %.2f, %s",
+                                 correct, reading, listening, item->interval, item->ease, due);
     g_free(listening);
     g_free(reading);
     g_free(due);
@@ -300,11 +299,9 @@ static void on_bump_clicked(GtkButton *button, gpointer user_data)
     (void)button;
     Row *row = user_data;
     Editor *editor = row->editor;
-    progress_bump(editor->progress, row->item->key);
     if (editor->hooks.bumped != NULL)
         editor->hooks.bumped(editor->hooks.data, row->item);
-    populate(editor);
-    gtk_label_set_text(GTK_LABEL(editor->status), "Bumped.");
+    gtk_label_set_text(GTK_LABEL(editor->status), "Bumped: it is the current word now.");
 }
 
 static void on_delete_clicked(GtkButton *button, gpointer user_data)
@@ -433,9 +430,8 @@ void progress_editor_open(GtkWindow *parent, Progress *progress, const ProgressE
     gtk_widget_set_vexpand(scrolled, TRUE);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), editor->list);
 
-    GtkWidget *hint = gtk_label_new("Edit a text and press Enter to save. Bump puts a word first now and "
-                                    "early in the next sessions, also in other languages; Reset makes it "
-                                    "count as new again; Delete removes it from your progress.");
+    GtkWidget *hint = gtk_label_new("Edit a text and press Enter to save. Bump makes a word the current "
+                                    "one; Reset makes it count as new again; Delete removes it from your progress.");
     gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
     gtk_widget_add_css_class(hint, "dim-label");
     gtk_label_set_xalign(GTK_LABEL(hint), 0.0f);

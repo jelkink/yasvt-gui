@@ -14,7 +14,6 @@
 #define EASE_STEP_UP 0.05
 #define EASE_STEP_DOWN 0.2
 #define KNOWN_INTERVAL_DAYS 8.0
-#define BUMP_DAYS 3
 
 typedef struct {
     guint8 history; /* last 8 results across sessions, bit 0 is the most recent */
@@ -23,7 +22,6 @@ typedef struct {
     gint64 last_seen;
     double interval; /* days after which the word counts as due again */
     double ease;     /* growth factor of the interval; lower for words that keep going wrong */
-    guint bump;      /* days with a correct answer left before a bump wears off */
     char *source_language;
     char *target_language;
     char *source;
@@ -119,7 +117,8 @@ static void load(Progress *progress)
         guint count = g_strv_length(fields);
 
         /* Numbers first, then the five texts. Older files lack the later numbers: ease (since
-         * 4 numbers), bump (since 5) and history and count per skill (since 9). */
+         * 4 numbers), an unused one (since 5, written as 0) and history and count per skill
+         * (since 9). */
         guint numbers = count >= 8 ? count - 5 : 0;
         unsigned long long history = numbers > 0 ? g_ascii_strtoull(fields[0], NULL, 10) : 0;
         double interval = numbers > 0 ? g_ascii_strtod(fields[2], NULL) : 0.0;
@@ -134,7 +133,6 @@ static void load(Progress *progress)
         entry->interval = interval;
         entry->ease = numbers > 3 ? CLAMP(g_ascii_strtod(fields[3], NULL), EASE_MIN, EASE_MAX)
                                   : EASE_DEFAULT;
-        entry->bump = numbers > 4 ? MIN(g_ascii_strtoull(fields[4], NULL, 10), BUMP_DAYS) : 0;
         for (int s = 0; numbers > 8 && s < PROGRESS_SKILL_COUNT; s++) {
             entry->skill_history[s] = (guint8)MIN(g_ascii_strtoull(fields[5 + 2 * s], NULL, 10), 255);
             entry->skill_count[s] = (guint8)MIN(g_ascii_strtoull(fields[6 + 2 * s], NULL, 10), 8);
@@ -169,7 +167,7 @@ static void save(Progress *progress)
                            escape(entry->source), escape(entry->target), escape(entry->note)};
         g_string_append_printf(text, "%u\t%lld\t%g\t%g\t%u\t%u\t%u\t%u\t%u\t%s\t%s\t%s\t%s\t%s\n",
                                entry->history, (long long)entry->last_seen, entry->interval,
-                               entry->ease, entry->bump,
+                               entry->ease, 0u,
                                entry->skill_history[PROGRESS_SKILL_READING],
                                entry->skill_count[PROGRESS_SKILL_READING],
                                entry->skill_history[PROGRESS_SKILL_LISTENING],
@@ -233,8 +231,6 @@ void progress_record(Progress *progress, const Word *word, ProgressSkill skill, 
         entry->interval = MIN(MAX(entry->interval * entry->ease, 1.0), MAX_INTERVAL_DAYS);
         entry->ease = MIN(entry->ease + EASE_STEP_UP, EASE_MAX);
     }
-    if (correct && new_day && entry->bump > 0)
-        entry->bump--;
 
     entry->history = (guint8)((entry->history << 1) | (correct ? 1 : 0));
     entry->skill_history[skill] = (guint8)((entry->skill_history[skill] << 1) | (correct ? 1 : 0));
@@ -331,37 +327,6 @@ static GHashTable *practised_texts(const Progress *progress)
     return texts;
 }
 
-/* Every text, per language, of the bumped entries. */
-static GHashTable *bumped_texts(const Progress *progress)
-{
-    GHashTable *texts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    GHashTableIter iter;
-    gpointer value;
-
-    g_hash_table_iter_init(&iter, progress->entries);
-    while (g_hash_table_iter_next(&iter, NULL, &value)) {
-        const Entry *entry = value;
-        if (entry->bump == 0)
-            continue;
-        g_hash_table_add(texts, text_key(entry->source_language, entry->source));
-        g_hash_table_add(texts, text_key(entry->target_language, entry->target));
-    }
-    return texts;
-}
-
-/* Whether the word, or another one sharing a text with it, was bumped. */
-static gboolean is_bumped(GHashTable *bumped, const Word *word)
-{
-    if (g_hash_table_size(bumped) == 0)
-        return FALSE;
-    char *source = text_key(word->source_language, word->source);
-    char *target = text_key(word->target_language, word->target);
-    gboolean result = g_hash_table_contains(bumped, source) || g_hash_table_contains(bumped, target);
-    g_free(target);
-    g_free(source);
-    return result;
-}
-
 /* The weight of a word never answered itself, or 0 when none of its texts was practised. */
 static double related_weight(GHashTable *texts, const Word *word)
 {
@@ -438,7 +403,6 @@ void progress_shuffle(const Progress *progress, WordList *list,
     for (int g = 0; g < PROGRESS_GROUP_COUNT; g++)
         groups[g] = g_new(Keyed, count);
     GHashTable *texts = practised_texts(progress);
-    GHashTable *bumped = bumped_texts(progress);
 
     for (guint i = 0; i < count; i++) {
         Word *word = g_ptr_array_index(list->words, i);
@@ -468,12 +432,8 @@ void progress_shuffle(const Progress *progress, WordList *list,
         w *= g_random_double_range(0.5, 1.5);
         groups[group][sizes[group]].word = word;
         groups[group][sizes[group]].key = pow(g_random_double(), 1.0 / w);
-        /* Bumped words, and words sharing a text with them, go first in their group. */
-        if (is_bumped(bumped, word))
-            groups[group][sizes[group]].key += 1.0;
         sizes[group]++;
     }
-    g_hash_table_unref(bumped);
     g_hash_table_unref(texts);
 
     for (int g = 0; g < PROGRESS_GROUP_COUNT; g++)
@@ -632,7 +592,6 @@ static ProgressItem *item_from_entry(const char *key, const Entry *entry)
     item->last_seen = entry->last_seen;
     item->interval = entry->interval;
     item->ease = entry->ease;
-    item->bump = entry->bump;
     return item;
 }
 
@@ -752,15 +711,6 @@ void progress_reset(Progress *progress, const char *key)
     entry->last_seen = 0;
     entry->interval = 1.0;
     entry->ease = EASE_DEFAULT;
-    entry->bump = 0;
     save(progress);
 }
 
-void progress_bump(Progress *progress, const char *key)
-{
-    Entry *entry = g_hash_table_lookup(progress->entries, key);
-    if (entry == NULL)
-        return;
-    entry->bump = BUMP_DAYS;
-    save(progress);
-}
