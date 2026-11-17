@@ -7,7 +7,7 @@ While lead by Jos Dornschneider-Elkink, the code is written by AI.
 ## Features
 
 - Load one or more vocabulary files (comma, semicolon or tab separated), or whole folders of them, and practise them.
-- Four test modes, each switchable on or off in the panel on the right (all modes that are ticked are mixed randomly, see [Reading and listening](#reading-and-listening)):
+- Four test modes, each switchable on or off in the panel on the right (only **Translate** is ticked at start; all modes that are ticked are mixed randomly, see [Reading and listening](#reading-and-listening)):
   - **Translate**: see the word, type the translation.
   - **Type the word**: see the word you have to type, and type it out.
   - **Hear and translate**: hear the shown word, type the translation.

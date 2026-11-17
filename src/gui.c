@@ -1278,7 +1278,7 @@ static App *build_window(GtkApplication *gtk_app)
     gtk_box_append(GTK_BOX(modes), gtk_label_new("Test modes"));
     for (int i = 0; i < MODE_COUNT; i++) {
         app->mode_check[i] = gtk_check_button_new_with_label(mode_labels[i]);
-        gtk_check_button_set_active(GTK_CHECK_BUTTON(app->mode_check[i]), TRUE);
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(app->mode_check[i]), i == MODE_TRANSLATE);
         gtk_box_append(GTK_BOX(modes), app->mode_check[i]);
     }
 
