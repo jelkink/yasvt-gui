@@ -4,6 +4,7 @@ struct Settings {
     GHashTable *native; /* language name set */
     GHashTable *files;  /* absolute path -> {target, source, "header" or "words"} */
     gboolean traditional;
+    char *typed_language; /* may be NULL */
     char *path;
 };
 
@@ -22,6 +23,8 @@ static void save(const Settings *settings)
                                (const char *const *)names->pdata, names->len);
     g_ptr_array_free(names, TRUE);
     g_key_file_set_boolean(file, "general", "traditional", settings->traditional);
+    if (settings->typed_language != NULL)
+        g_key_file_set_string(file, "general", "typed_language", settings->typed_language);
 
     /* Keyed by a hash, since paths may contain characters key names cannot. */
     GHashTableIter files;
@@ -55,6 +58,7 @@ Settings *settings_new(void)
     if (g_key_file_load_from_file(file, settings->path, G_KEY_FILE_NONE, NULL)) {
         names = g_key_file_get_string_list(file, "general", "native_languages", &length, NULL);
         settings->traditional = g_key_file_get_boolean(file, "general", "traditional", NULL);
+        settings->typed_language = g_key_file_get_string(file, "general", "typed_language", NULL);
 
         char **keys = g_key_file_get_keys(file, "files", NULL, NULL);
         for (char **key = keys; key != NULL && *key != NULL; key++) {
@@ -88,6 +92,7 @@ void settings_free(Settings *settings)
         return;
     g_hash_table_unref(settings->native);
     g_hash_table_unref(settings->files);
+    g_free(settings->typed_language);
     g_free(settings->path);
     g_free(settings);
 }
@@ -105,6 +110,20 @@ gboolean settings_get_traditional(const Settings *settings)
 void settings_set_traditional(Settings *settings, gboolean traditional)
 {
     settings->traditional = traditional;
+    save(settings);
+}
+
+const char *settings_get_typed_language(const Settings *settings)
+{
+    return settings->typed_language;
+}
+
+void settings_set_typed_language(Settings *settings, const char *language)
+{
+    if (g_strcmp0(settings->typed_language, language) == 0)
+        return;
+    g_free(settings->typed_language);
+    settings->typed_language = g_strdup(language);
     save(settings);
 }
 

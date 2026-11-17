@@ -43,7 +43,7 @@ typedef struct {
     WordList *list; /* the queue: the words that pass the language filter, not owned */
     WordList *all;  /* every loaded word, owns them */
     GHashTable *excluded_source;
-    GHashTable *excluded_target;
+    const char *typed_language; /* interned; the one typed language practised, NULL without words */
     GtkWidget *source_box;
     GtkWidget *target_box;
     Progress *progress;
@@ -534,7 +534,7 @@ static void on_answer(GtkEntry *entry, gpointer user_data)
 static gboolean passes_filter(const App *app, const Word *word)
 {
     return !g_hash_table_contains(app->excluded_source, word->source_language) &&
-           !g_hash_table_contains(app->excluded_target, word->target_language);
+           word->target_language == app->typed_language;
 }
 
 static void apply_filter(App *app)
@@ -574,6 +574,55 @@ static void on_filter_toggled(GtkCheckButton *check, gpointer user_data)
     apply_filter(app);
 }
 
+static void on_typed_toggled(GtkCheckButton *check, gpointer user_data)
+{
+    App *app = user_data;
+    if (!gtk_check_button_get_active(check))
+        return;
+    app->typed_language = g_intern_string(g_object_get_data(G_OBJECT(check), "language"));
+    settings_set_typed_language(app->settings, app->typed_language);
+    apply_filter(app);
+}
+
+/* The typed language of the most words, or NULL without words. */
+static const char *most_common_typed(const App *app)
+{
+    GHashTable *counts = g_hash_table_new(NULL, NULL);
+    const char *best = NULL;
+    guint best_count = 0;
+    for (guint i = 0; i < app->all->words->len; i++) {
+        const Word *word = g_ptr_array_index(app->all->words, i);
+        guint count = GPOINTER_TO_UINT(g_hash_table_lookup(counts, word->target_language)) + 1;
+        g_hash_table_insert(counts, (gpointer)word->target_language, GUINT_TO_POINTER(count));
+        if (count > best_count) {
+            best = word->target_language;
+            best_count = count;
+        }
+    }
+    g_hash_table_unref(counts);
+    return best;
+}
+
+static gboolean is_typed_language(const App *app, const char *language)
+{
+    for (guint i = 0; i < app->all->words->len; i++)
+        if (((const Word *)g_ptr_array_index(app->all->words, i))->target_language == language)
+            return TRUE;
+    return FALSE;
+}
+
+/* Keeps the typed language if some word has it, otherwise takes the one chosen last, otherwise
+ * the one of the most words. */
+static void choose_typed_language(App *app)
+{
+    if (app->typed_language != NULL && is_typed_language(app, app->typed_language))
+        return;
+    const char *saved = settings_get_typed_language(app->settings);
+    app->typed_language = saved != NULL && is_typed_language(app, g_intern_string(saved))
+                              ? g_intern_string(saved)
+                              : most_common_typed(app);
+}
+
 static void fill_filter_box(App *app, GtkWidget *box, GHashTable *excluded, gboolean source)
 {
     GtkWidget *child;
@@ -589,6 +638,7 @@ static void fill_filter_box(App *app, GtkWidget *box, GHashTable *excluded, gboo
     }
     g_ptr_array_sort(names, compare_names);
 
+    GtkWidget *group = NULL;
     for (guint i = 0; i < names->len; i++) {
         const char *name = g_ptr_array_index(names, i);
         char first[8] = {0};
@@ -598,9 +648,19 @@ static void fill_filter_box(App *app, GtkWidget *box, GHashTable *excluded, gboo
         GtkWidget *check = gtk_check_button_new_with_label(label);
         g_free(label);
         g_object_set_data_full(G_OBJECT(check), "language", g_strdup(name), g_free);
-        g_object_set_data(G_OBJECT(check), "excluded", excluded);
-        gtk_check_button_set_active(GTK_CHECK_BUTTON(check), !g_hash_table_contains(excluded, name));
-        g_signal_connect(check, "toggled", G_CALLBACK(on_filter_toggled), app);
+        if (source) {
+            g_object_set_data(G_OBJECT(check), "excluded", excluded);
+            gtk_check_button_set_active(GTK_CHECK_BUTTON(check), !g_hash_table_contains(excluded, name));
+            g_signal_connect(check, "toggled", G_CALLBACK(on_filter_toggled), app);
+        } else {
+            /* One typed language at a time. */
+            if (group != NULL)
+                gtk_check_button_set_group(GTK_CHECK_BUTTON(check), GTK_CHECK_BUTTON(group));
+            else
+                group = check;
+            gtk_check_button_set_active(GTK_CHECK_BUTTON(check), name == app->typed_language);
+            g_signal_connect(check, "toggled", G_CALLBACK(on_typed_toggled), app);
+        }
         gtk_box_append(GTK_BOX(box), check);
     }
     g_ptr_array_free(names, TRUE);
@@ -608,8 +668,9 @@ static void fill_filter_box(App *app, GtkWidget *box, GHashTable *excluded, gboo
 
 static void rebuild_filter_panel(App *app)
 {
+    choose_typed_language(app);
     fill_filter_box(app, app->source_box, app->excluded_source, TRUE);
-    fill_filter_box(app, app->target_box, app->excluded_target, FALSE);
+    fill_filter_box(app, app->target_box, NULL, FALSE);
 }
 
 /* Loading several files one by one, stopping to ask for the languages of files whose first row
@@ -857,7 +918,6 @@ static void load_paths(App *app, const char *const *paths, guint count)
     g_ptr_array_set_size(app->list->words, 0);
     g_ptr_array_set_size(app->all->words, 0);
     g_hash_table_remove_all(app->excluded_source);
-    g_hash_table_remove_all(app->excluded_target);
 
     LoadJob *job = g_new0(LoadJob, 1);
     job->app = app;
@@ -918,19 +978,54 @@ static void on_speak_clicked(GtkButton *button, gpointer user_data)
     speak_current(user_data, TRUE);
 }
 
+static gboolean is_shown(const App *app, const char *language)
+{
+    return !g_hash_table_contains(app->excluded_source, language);
+}
+
+/* Before reversing: the shown language, among those ticked, of the most words typed in the
+ * current typed language. */
+static const char *most_common_typed_shown(const App *app)
+{
+    GHashTable *counts = g_hash_table_new(NULL, NULL);
+    const char *best = NULL;
+    guint best_count = 0;
+    for (guint i = 0; i < app->all->words->len; i++) {
+        const Word *word = g_ptr_array_index(app->all->words, i);
+        if (!is_shown(app, word->source_language) || word->target_language != app->typed_language)
+            continue;
+        guint count = GPOINTER_TO_UINT(g_hash_table_lookup(counts, word->source_language)) + 1;
+        g_hash_table_insert(counts, (gpointer)word->source_language, GUINT_TO_POINTER(count));
+        if (count > best_count) {
+            best = word->source_language;
+            best_count = count;
+        }
+    }
+    g_hash_table_unref(counts);
+    return best;
+}
+
 static void on_reverse_clicked(GtkButton *button, gpointer user_data)
 {
     (void)button;
     App *app = user_data;
+    /* The typed language becomes the only shown one, and the shown language with the most words
+     * becomes the typed one, so that roughly the same words stay selected. */
+    const char *shown = app->typed_language;
+    const char *typed = most_common_typed_shown(app);
     for (guint i = 0; i < app->all->words->len; i++) {
         Word *word = g_ptr_array_index(app->all->words, i);
         word_reverse(word);
         word_reset_score(word);
         word->tested = FALSE;
     }
-    GHashTable *swap = app->excluded_source;
-    app->excluded_source = app->excluded_target;
-    app->excluded_target = swap;
+    g_hash_table_remove_all(app->excluded_source);
+    for (guint i = 0; i < app->all->words->len; i++) {
+        const Word *word = g_ptr_array_index(app->all->words, i);
+        if (word->source_language != shown)
+            g_hash_table_add(app->excluded_source, g_strdup(word->source_language));
+    }
+    app->typed_language = typed;
     progress_register(app->progress, app->all);
     rebuild_filter_panel(app);
     apply_filter(app);
@@ -1117,7 +1212,8 @@ static void on_progress_removed(gpointer data, const ProgressItem *item)
         show_stats(app);
 }
 
-/* Makes the word the current one, loading it first if needed. */
+/* Makes the word the current one, loading it first and switching the language filter to it if
+ * needed. */
 static void on_progress_bumped(gpointer data, const ProgressItem *item)
 {
     App *app = data;
@@ -1128,8 +1224,12 @@ static void on_progress_bumped(gpointer data, const ProgressItem *item)
         g_ptr_array_add(app->all->words, word);
         rebuild_filter_panel(app);
     }
-    if (!passes_filter(app, word))
-        return;
+    if (!passes_filter(app, word)) {
+        app->typed_language = word->target_language;
+        g_hash_table_remove(app->excluded_source, word->source_language);
+        rebuild_filter_panel(app);
+        apply_filter(app);
+    }
 
     g_ptr_array_remove(app->list->words, word);
     g_ptr_array_insert(app->list->words, 0, word);
@@ -1212,7 +1312,6 @@ static void app_free(gpointer data)
     wordlist_free(app->list);
     wordlist_free(app->all);
     g_hash_table_unref(app->excluded_source);
-    g_hash_table_unref(app->excluded_target);
     g_hash_table_unref(app->session_words);
     queue_changed(app);
     progress_free(app->progress);
@@ -1228,7 +1327,6 @@ static App *build_window(GtkApplication *gtk_app)
     app->list->words = g_ptr_array_new();
     app->all = wordlist_new();
     app->excluded_source = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    app->excluded_target = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     app->session_words = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     app->progress = progress_new();
     app->save_timer = g_timeout_add_seconds(30, on_save_timer, app);

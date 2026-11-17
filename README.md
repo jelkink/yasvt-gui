@@ -13,7 +13,7 @@ While lead by Jos Dornschneider-Elkink, the code is written by AI.
   - **Hear and translate**: hear the shown word, type the translation.
   - **Hear and type**: hear the word you have to type, and type it out.
 - Above the word, flags show the direction (shown language → typed language) and a coloured badge shows the test mode: green for **Translate**, blue for **Type the word**, orange for **Hear and translate**, red for **Hear and type**. The flag of the language to type is also shown next to the answer field. A language without a flag in `data/flags/` gets its first two letters instead.
-- Language filter in the panel on the left: choose which shown and which typed languages to practise, several at once. By default nothing is filtered.
+- Language filter in the panel on the left: choose which shown languages to practise, several at once (by default all), and the one language to type. The typed language you choose is remembered; at first, or when no word has it, the language most words are typed in is used. **Reverse** makes the typed language the only shown one, and the shown language with the most of those words the typed one. **Bump** switches the filter to the bumped word's languages when needed.
 - Progress is remembered between sessions (see [Progress and word order](#progress-and-word-order)). Without opening a file, the program continues with every word you have loaded before.
 - Spoken words (English, Russian, Chinese, Cantonese, Italian, Arabic, Dutch, Latin, Indonesian, French, German, Spanish, Portuguese, Japanese, Korean, Turkish, Polish, Hindi, Greek, Swedish) via Google TTS, cached locally. The word is read out after every answer, except for your native languages (default English and Dutch), which you can change under **Settings**.
 - Pinyin shown automatically for Chinese words.
@@ -107,7 +107,7 @@ Clips are downloaded from Google Translate TTS with `curl` and played with `mpv`
 | Path | Contents |
 |---|---|
 | `~/.local/share/yasvt-gui/progress.txt` | learning progress and the words you have loaded |
-| `~/.config/yasvt-gui/settings.ini` | native languages, and the languages you chose for files without a header |
+| `~/.config/yasvt-gui/settings.ini` | native languages, the typed language, and the languages you chose for files without a header |
 | `~/.cache/yasvt-gui/` | downloaded audio clips (safe to delete) |
 
 ## Development
