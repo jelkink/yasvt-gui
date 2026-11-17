@@ -534,33 +534,45 @@ static void add_to_stats(GHashTable *pairs, GPtrArray *result, const Entry *entr
         stats->today++;
 }
 
-GPtrArray *progress_pair_stats(const Progress *progress, const WordList *only)
+GPtrArray *progress_list_keys(const Progress *progress, const WordList *list)
+{
+    GHashTable *wanted = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    for (guint i = 0; i < list->words->len; i++)
+        g_hash_table_add(wanted, word_key(g_ptr_array_index(list->words, i)));
+
+    /* In the order of the table rather than of the list, which makes the lookups in
+     * progress_pair_stats() several times faster for long lists. Each word is kept once, even
+     * when it was loaded from several files. */
+    GPtrArray *keys = g_ptr_array_new_with_free_func(g_free);
+    GHashTableIter iter;
+    gpointer key;
+    g_hash_table_iter_init(&iter, progress->entries);
+    while (g_hash_table_iter_next(&iter, &key, NULL))
+        if (g_hash_table_contains(wanted, key))
+            g_ptr_array_add(keys, g_strdup(key));
+    g_hash_table_unref(wanted);
+    return keys;
+}
+
+GPtrArray *progress_pair_stats(const Progress *progress, const GPtrArray *keys)
 {
     GPtrArray *result = g_ptr_array_new_with_free_func(g_free);
     GHashTable *pairs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gint64 now = g_get_real_time() / G_USEC_PER_SEC;
     gint64 today = start_of_today();
 
-    if (only == NULL) {
+    if (keys == NULL) {
         GHashTableIter iter;
         gpointer value;
         g_hash_table_iter_init(&iter, progress->entries);
         while (g_hash_table_iter_next(&iter, NULL, &value))
             add_to_stats(pairs, result, value, now, today);
     } else {
-        /* The same word may be loaded from several files; count it once. */
-        GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-        for (guint i = 0; i < only->words->len; i++) {
-            char *key = word_key(g_ptr_array_index(only->words, i));
-            const Entry *entry = g_hash_table_lookup(progress->entries, key);
-            if (entry == NULL || g_hash_table_contains(seen, key)) {
-                g_free(key);
-                continue;
-            }
-            g_hash_table_add(seen, key);
-            add_to_stats(pairs, result, entry, now, today);
+        for (guint i = 0; i < keys->len; i++) {
+            const Entry *entry = g_hash_table_lookup(progress->entries, g_ptr_array_index(keys, i));
+            if (entry != NULL)
+                add_to_stats(pairs, result, entry, now, today);
         }
-        g_hash_table_unref(seen);
     }
 
     for (guint i = 0; i < result->len; i++) {
@@ -575,6 +587,38 @@ GPtrArray *progress_pair_stats(const Progress *progress, const WordList *only)
     g_ptr_array_sort(result, compare_pair_stats);
     g_hash_table_unref(pairs);
     return result;
+}
+
+void progress_stats_sum(const GPtrArray *pairs, const char *source_language,
+                        const char *target_language, ProgressStats *sum)
+{
+    double accuracy_sum = 0.0;
+    double skill_sum[PROGRESS_SKILL_COUNT] = {0};
+    memset(sum, 0, sizeof *sum);
+
+    for (guint i = 0; i < pairs->len; i++) {
+        const ProgressPairStats *pair = g_ptr_array_index(pairs, i);
+        if (source_language != NULL && (g_strcmp0(pair->source_language, source_language) != 0 ||
+                                        g_strcmp0(pair->target_language, target_language) != 0))
+            continue;
+        const ProgressStats *stats = &pair->stats;
+        sum->total += stats->total;
+        sum->fresh += stats->fresh;
+        sum->learning += stats->learning;
+        sum->known += stats->known;
+        sum->due += stats->due;
+        sum->today += stats->today;
+        sum->answered += stats->answered;
+        accuracy_sum += stats->accuracy * stats->answered;
+        for (int s = 0; s < PROGRESS_SKILL_COUNT; s++) {
+            sum->skill_answered[s] += stats->skill_answered[s];
+            skill_sum[s] += stats->skill_accuracy[s] * stats->skill_answered[s];
+        }
+    }
+
+    sum->accuracy = sum->answered > 0 ? accuracy_sum / sum->answered : 0.0;
+    for (int s = 0; s < PROGRESS_SKILL_COUNT; s++)
+        sum->skill_accuracy[s] = sum->skill_answered[s] > 0 ? skill_sum[s] / sum->skill_answered[s] : 0.0;
 }
 
 static ProgressItem *item_from_entry(const char *key, const Entry *entry)

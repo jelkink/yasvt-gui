@@ -94,6 +94,7 @@ Besides the overall record, each word keeps your last 8 results separately for *
 
 ### Statistics and editing
 
+- The panel at the top right shows how this session is going (share correct, number of answers, and how many different words were asked) and, from your progress, how many words are new, learning, known, due and answered today, with the accuracy over the last 8 answers. It does so for three sets of words: **Pair**, all your words in the language pair of the current word (the two flags); **Selected**, the words being practised now (the opened files, or everything, after the language filter); and **All**, everything in your progress. Hover over a heading for an explanation.
 - **Statistics** shows, for the words loaded now that pass the language filter and for everything in your progress, per language pair and in total, how many words are new, learning (review interval under 8 days) or known (8 days or more), how many are due for review, how many you answered today, and your accuracy over the last 8 answers, overall and separately for reading and listening.
 - **Edit progress** opens a list of everything in the progress file that you can search. Change a word, its translation or its note and press Enter to save, **Bump** a word to make it the current word right away (adding it to the session if it is not loaded and passes the language filter), **Reset** a word so that it counts as new again, or **Delete** it from your progress. Changes also apply to the words in the running session.
 

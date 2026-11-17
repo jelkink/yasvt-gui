@@ -68,9 +68,20 @@ typedef struct {
     ProgressStats stats;
 } ProgressPairStats;
 
-/* Array of ProgressPairStats, sorted by language, over all recorded words, or with `only` over the
- * words in that list (each counted once); free with g_ptr_array_unref(). */
-GPtrArray *progress_pair_stats(const Progress *progress, const WordList *only);
+/* The progress keys of the words in the list that have an entry, each once, for
+ * progress_pair_stats(). Computing them takes a while for long lists, so callers keep them while
+ * the list stays the same. Free with g_ptr_array_unref(). */
+GPtrArray *progress_list_keys(const Progress *progress, const WordList *list);
+
+/* Array of ProgressPairStats, sorted by language, over all recorded words, or with `keys` over
+ * those entries (from progress_list_keys(); keys removed since are skipped); free with
+ * g_ptr_array_unref(). */
+GPtrArray *progress_pair_stats(const Progress *progress, const GPtrArray *keys);
+
+/* The stats of the pairs added up, of all of them when the languages are NULL, otherwise of that
+ * pair only. Accuracies are weighted by the number of words answered. */
+void progress_stats_sum(const GPtrArray *pairs, const char *source_language,
+                        const char *target_language, ProgressStats *sum);
 
 /* A copy of one progress entry, for the editor. */
 typedef struct {

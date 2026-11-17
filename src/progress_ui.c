@@ -79,33 +79,16 @@ static GtkWidget *stats_grid(const GPtrArray *pairs)
     for (int i = 0; i < 10; i++)
         add_cell(grid, headers[i], i, 0, TRUE);
 
-    ProgressStats total = {0};
-    double accuracy_sum = 0.0;
-    double skill_sum[PROGRESS_SKILL_COUNT] = {0};
     for (guint i = 0; i < pairs->len; i++) {
         const ProgressPairStats *pair = g_ptr_array_index(pairs, i);
         char *name = g_strdup_printf("%s \u2192 %s", pair->source_language, pair->target_language);
         add_stats_row(grid, (int)i + 1, name, &pair->stats, FALSE);
         g_free(name);
-
-        total.total += pair->stats.total;
-        total.fresh += pair->stats.fresh;
-        total.learning += pair->stats.learning;
-        total.known += pair->stats.known;
-        total.due += pair->stats.due;
-        total.today += pair->stats.today;
-        total.answered += pair->stats.answered;
-        accuracy_sum += pair->stats.accuracy * pair->stats.answered;
-        for (int s = 0; s < PROGRESS_SKILL_COUNT; s++) {
-            total.skill_answered[s] += pair->stats.skill_answered[s];
-            skill_sum[s] += pair->stats.skill_accuracy[s] * pair->stats.skill_answered[s];
-        }
     }
 
     if (pairs->len > 1) {
-        total.accuracy = total.answered > 0 ? accuracy_sum / total.answered : 0.0;
-        for (int s = 0; s < PROGRESS_SKILL_COUNT; s++)
-            total.skill_accuracy[s] = total.skill_answered[s] > 0 ? skill_sum[s] / total.skill_answered[s] : 0.0;
+        ProgressStats total;
+        progress_stats_sum(pairs, NULL, NULL, &total);
         add_stats_row(grid, (int)pairs->len + 1, "Total", &total, TRUE);
     }
     return grid;
@@ -132,7 +115,9 @@ void progress_stats_open(GtkWindow *parent, const Progress *progress, const Word
     if (pairs->len == 0) {
         gtk_box_append(GTK_BOX(box), gtk_label_new("No progress recorded yet. Open a vocabulary file to start."));
     } else {
-        GPtrArray *loaded_pairs = progress_pair_stats(progress, loaded);
+        GPtrArray *keys = progress_list_keys(progress, loaded);
+        GPtrArray *loaded_pairs = progress_pair_stats(progress, keys);
+        g_ptr_array_unref(keys);
         if (loaded_pairs->len > 0) {
             add_heading(box, "Loaded words");
             gtk_box_append(GTK_BOX(box), stats_grid(loaded_pairs));

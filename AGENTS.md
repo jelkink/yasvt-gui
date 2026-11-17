@@ -33,6 +33,7 @@ Keep the two kinds of history separate:
 - Answers are checked by `word_answer_matches()`. For Arabic it ignores vowel marks and tatweel on both sides; the stored and displayed word keeps them.
 - Progress entries are keyed by an MD5 of both languages and both words, per direction. A word with `last_seen == 0` is registered but still counts as new.
 - Progress is only written by `progress_flush()` (30 s timer, closing the app) and by the editor and registration; `progress_record()` just marks it dirty. Per-word `ease` only affects the persistent interval, never the in-session score.
+- `app->list_keys` caches the progress keys of the queue for the statistics panel (`update_stats`, run in an idle because counting a large progress file takes tens of milliseconds). Call `queue_changed()` whenever the set of words in the queue or their texts change.
 - The statistics and progress editor windows live in `src/progress_ui.c`; the editor reports edits and deletions through hooks so that `app->all` and the queue stay in sync.
 
 ## Conventions
