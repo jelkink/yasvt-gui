@@ -273,6 +273,15 @@ static double accuracy(const Entry *entry)
     return correct / 8.0;
 }
 
+gboolean progress_word_accuracy(const Progress *progress, const Word *word, double *result)
+{
+    const Entry *entry = find_entry(progress, word);
+    if (entry == NULL || entry->last_seen == 0)
+        return FALSE;
+    *result = accuracy(entry);
+    return TRUE;
+}
+
 static double weight(const Entry *entry)
 {
     double days = (double)(g_get_real_time() / G_USEC_PER_SEC - entry->last_seen) / SECONDS_PER_DAY;

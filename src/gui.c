@@ -55,7 +55,7 @@ typedef struct {
     GPtrArray *list_keys; /* progress keys of the queue's words, NULL when out of date */
     guint session_answers;
     guint session_correct;
-    GHashTable *session_words; /* languages and texts of the words asked this session */
+    GHashTable *session_words; /* languages and texts -> copy of each word asked this session */
     guint stats_idle;
 } App;
 
@@ -328,11 +328,24 @@ static gboolean update_stats(gpointer user_data)
     if (app->session_answers == 0) {
         gtk_label_set_text(GTK_LABEL(app->session_label), "No answers yet");
     } else {
+        /* How well the words asked are known: their last 8 answers, across sessions. */
+        double sum = 0.0;
+        guint known = 0;
+        GHashTableIter iter;
+        gpointer value;
+        g_hash_table_iter_init(&iter, app->session_words);
+        while (g_hash_table_iter_next(&iter, NULL, &value)) {
+            double accuracy;
+            if (progress_word_accuracy(app->progress, value, &accuracy)) {
+                sum += accuracy;
+                known++;
+            }
+        }
         guint words = g_hash_table_size(app->session_words);
-        char *text = g_strdup_printf("%.0f%% correct of %u answer%s\n%u word%s asked",
+        char *text = g_strdup_printf("%.0f%% correct of %u answer%s\n%u word%s asked, scoring %.0f%%",
                                      100.0 * app->session_correct / app->session_answers,
                                      app->session_answers, app->session_answers == 1 ? "" : "s",
-                                     words, words == 1 ? "" : "s");
+                                     words, words == 1 ? "" : "s", known > 0 ? 100.0 * sum / known : 0.0);
         gtk_label_set_text(GTK_LABEL(app->session_label), text);
         g_free(text);
     }
@@ -393,6 +406,9 @@ static GtkWidget *stats_panel(App *app)
     gtk_box_append(GTK_BOX(panel), heading);
     app->session_label = gtk_label_new(NULL);
     gtk_widget_add_css_class(app->session_label, "stats-session");
+    gtk_widget_set_tooltip_text(app->session_label,
+                                "Scoring: the average, over the words asked this session, of the share "
+                                "correct of their last 8 answers, including earlier sessions");
     gtk_label_set_xalign(GTK_LABEL(app->session_label), 0.0f);
     gtk_box_append(GTK_BOX(panel), app->session_label);
 
@@ -501,8 +517,14 @@ static void on_answer(GtkEntry *entry, gpointer user_data)
 
     app->session_answers++;
     app->session_correct += found != NULL;
-    g_hash_table_add(app->session_words, g_strjoin("\x1f", word->source_language, word->target_language,
-                                                   word->source, word->target, NULL));
+    char *asked = g_strjoin("\x1f", word->source_language, word->target_language, word->source,
+                            word->target, NULL);
+    if (g_hash_table_contains(app->session_words, asked))
+        g_free(asked);
+    else
+        g_hash_table_insert(app->session_words, asked,
+                            word_new(word->source_language, word->target_language, word->source,
+                                     word->target, word->note));
 
     if (found == word) {
         feedback = g_strdup_printf("CORRECT! %s", pair);
@@ -1327,7 +1349,7 @@ static App *build_window(GtkApplication *gtk_app)
     app->list->words = g_ptr_array_new();
     app->all = wordlist_new();
     app->excluded_source = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    app->session_words = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    app->session_words = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)word_free);
     app->progress = progress_new();
     app->save_timer = g_timeout_add_seconds(30, on_save_timer, app);
     app->settings = settings_new();

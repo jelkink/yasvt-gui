@@ -23,6 +23,10 @@ typedef enum {
 /* Records an answer. Saved by progress_flush(), which the caller runs now and then. */
 void progress_record(Progress *progress, const Word *word, ProgressSkill skill, gboolean correct);
 
+/* The share correct of the word's last 8 answers across sessions (answers missing count as wrong);
+ * FALSE when it was never answered. */
+gboolean progress_word_accuracy(const Progress *progress, const Word *word, double *accuracy);
+
 /* The share correct of the word's last (up to 8) answers in the skill; FALSE when it was never
  * answered in that skill. */
 gboolean progress_skill_accuracy(const Progress *progress, const Word *word, ProgressSkill skill,
