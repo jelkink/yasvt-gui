@@ -34,7 +34,7 @@ Keep the two kinds of history separate:
 - Progress entries are keyed by an MD5 of both languages and both words, per direction. A word with `last_seen == 0` is registered but still counts as new.
 - Progress is only written by `progress_flush()` (30 s timer, closing the app) and by the editor and registration; `progress_record()` just marks it dirty. Per-word `ease` only affects the persistent interval, never the in-session score.
 - The language filter is a set of excluded shown languages (`excluded_source`) and exactly one typed language (`typed_language`, interned, compared by pointer; chosen by `choose_typed_language()` and remembered in settings.ini).
-- `app->list_keys` caches the progress keys of the queue for the statistics panel (`update_stats`, run in an idle because counting a large progress file takes tens of milliseconds). Call `queue_changed()` whenever the set of words in the queue or their texts change.
+- `show_score()` also updates the bottom-right count and in-session score chart (`draw_score_chart`); call it whenever the queue or its scores change.
 - The statistics and progress editor windows live in `src/progress_ui.c`; the editor reports edits and deletions through hooks so that `app->all` and the queue stay in sync.
 
 ## Conventions

@@ -22,7 +22,6 @@ typedef enum {
 } Mode;
 
 /* The statistics panel: rows of numbers for the current pair, the queue and all progress. */
-enum { STATS_ROWS = 7, STATS_COLUMNS = 3 };
 
 typedef struct {
     GtkWindow *window;
@@ -49,14 +48,6 @@ typedef struct {
     Progress *progress;
     Settings *settings;
     guint save_timer;
-    GtkWidget *session_label;
-    GtkWidget *pair_label;
-    GtkWidget *stats_cells[STATS_ROWS][STATS_COLUMNS];
-    GPtrArray *list_keys; /* progress keys of the queue's words, NULL when out of date */
-    guint session_answers;
-    guint session_correct;
-    GHashTable *session_words; /* languages and texts -> copy of each word asked this session */
-    guint stats_idle;
     GtkWidget *selected_label;
     GtkWidget *score_chart;
     guint score_counts[9]; /* words in the queue per in-session score, 0 to 8 correct of 8 */
@@ -90,7 +81,6 @@ static const char *const style_sheet =
     ".answer { font-size: 1.6em; }"
     ".feedback { font-size: 1.3em; }"
     ".score { font-size: 1.15em; }"
-    ".stats-session { font-size: 1.1em; }"
     ".selected-count { font-size: 3em; font-weight: bold; }";
 
 /* The language name as shown to the user: "esperanto" becomes "Esperanto". */
@@ -238,11 +228,8 @@ static char *shown_text(Mode mode, const Word *word)
     }
 }
 
-static void show_stats(App *app);
-
 static void show_current_word(App *app)
 {
-    show_stats(app);
     Word *word = wordlist_current(app->list);
 
     if (word == NULL) {
@@ -310,168 +297,6 @@ static void show_current_word(App *app)
 
     if (app->mode == MODE_HEAR_TRANSLATE || app->mode == MODE_HEAR_TYPE)
         speak_current(app, FALSE);
-}
-
-static void set_cell(GtkWidget *label, const char *format, guint value, gboolean known)
-{
-    if (!known) {
-        gtk_label_set_text(GTK_LABEL(label), "–");
-        return;
-    }
-    char *text = g_strdup_printf(format, value);
-    gtk_label_set_text(GTK_LABEL(label), text);
-    g_free(text);
-}
-
-/* The session's answers, and progress numbers for the current pair, the queue and everything. */
-static gboolean update_stats(gpointer user_data)
-{
-    App *app = user_data;
-    app->stats_idle = 0;
-
-    if (app->session_answers == 0) {
-        gtk_label_set_text(GTK_LABEL(app->session_label), "No answers yet");
-    } else {
-        /* How well the words asked are known: their last 8 answers, across sessions. */
-        double sum = 0.0;
-        guint known = 0;
-        GHashTableIter iter;
-        gpointer value;
-        g_hash_table_iter_init(&iter, app->session_words);
-        while (g_hash_table_iter_next(&iter, NULL, &value)) {
-            double accuracy;
-            if (progress_word_accuracy(app->progress, value, &accuracy)) {
-                sum += accuracy;
-                known++;
-            }
-        }
-        guint words = g_hash_table_size(app->session_words);
-        char *text = g_strdup_printf("%.0f%% correct of %u answer%s\n%u word%s asked, scoring %.0f%%",
-                                     100.0 * app->session_correct / app->session_answers,
-                                     app->session_answers, app->session_answers == 1 ? "" : "s",
-                                     words, words == 1 ? "" : "s", known > 0 ? 100.0 * sum / known : 0.0);
-        gtk_label_set_text(GTK_LABEL(app->session_label), text);
-        g_free(text);
-    }
-
-    if (app->list_keys == NULL)
-        app->list_keys = progress_list_keys(app->progress, app->list);
-    GPtrArray *all = progress_pair_stats(app->progress, NULL);
-    GPtrArray *queue = progress_pair_stats(app->progress, app->list_keys);
-    const Word *word = wordlist_current(app->list);
-    ProgressStats columns[STATS_COLUMNS];
-    if (word != NULL)
-        progress_stats_sum(all, word->source_language, word->target_language, &columns[0]);
-    progress_stats_sum(queue, NULL, NULL, &columns[1]);
-    progress_stats_sum(all, NULL, NULL, &columns[2]);
-    g_ptr_array_unref(queue);
-    g_ptr_array_unref(all);
-
-    for (int c = 0; c < STATS_COLUMNS; c++) {
-        const ProgressStats *s = &columns[c];
-        gboolean known = c > 0 || word != NULL;
-        const guint values[STATS_ROWS - 1] = {s->total, s->fresh, s->learning, s->known, s->due, s->today};
-        for (int r = 0; r < STATS_ROWS - 1; r++)
-            set_cell(app->stats_cells[r][c], "%u", values[r], known);
-        set_cell(app->stats_cells[STATS_ROWS - 1][c], "%u%%", (guint)(s->accuracy * 100.0 + 0.5),
-                 known && s->answered > 0);
-    }
-
-    if (word == NULL) {
-        gtk_label_set_text(GTK_LABEL(app->pair_label), "");
-        return G_SOURCE_REMOVE;
-    }
-    char *source = language_title(word->source_language);
-    char *target = language_title(word->target_language);
-    char *pair = g_strdup_printf("Pair: %s → %s", source, target);
-    gtk_label_set_text(GTK_LABEL(app->pair_label), pair);
-    g_free(pair);
-    g_free(target);
-    g_free(source);
-    return G_SOURCE_REMOVE;
-}
-
-/* Counting takes tens of milliseconds with a large progress file, so it waits until the new word
- * has been drawn. */
-static void show_stats(App *app)
-{
-    if (app->stats_idle == 0)
-        app->stats_idle = g_idle_add(update_stats, app);
-}
-
-/* The statistics panel at the top right; filled by update_stats(). */
-static GtkWidget *stats_panel(App *app)
-{
-    GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-
-    GtkWidget *heading = gtk_label_new("This session");
-    gtk_widget_add_css_class(heading, "heading");
-    gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
-    gtk_box_append(GTK_BOX(panel), heading);
-    app->session_label = gtk_label_new(NULL);
-    gtk_widget_add_css_class(app->session_label, "stats-session");
-    gtk_widget_set_tooltip_text(app->session_label,
-                                "Scoring: the average, over the words asked this session, of the share "
-                                "correct of their last 8 answers, including earlier sessions");
-    gtk_label_set_xalign(GTK_LABEL(app->session_label), 0.0f);
-    gtk_box_append(GTK_BOX(panel), app->session_label);
-
-    GtkWidget *progress_heading = gtk_label_new("Progress");
-    gtk_widget_add_css_class(progress_heading, "heading");
-    gtk_label_set_xalign(GTK_LABEL(progress_heading), 0.0f);
-    gtk_widget_set_margin_top(progress_heading, 6);
-    gtk_box_append(GTK_BOX(panel), progress_heading);
-
-    GtkWidget *grid = gtk_grid_new();
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
-    static const char *const columns[STATS_COLUMNS][2] = {
-        {"Pair", "All your words in the language pair of the current word"},
-        {"Selected", "The words being practised now: the opened files, or everything, after the language filter"},
-        {"All", "All words in your progress"},
-    };
-    static const char *const rows[STATS_ROWS][2] = {
-        {"Words", NULL},
-        {"New", "Never answered"},
-        {"Learning", "Answered, review interval under 8 days"},
-        {"Known", "Review interval of 8 days or more"},
-        {"Due", "Ready to be reviewed again"},
-        {"Today", "Answered today"},
-        {"Accuracy", "Share correct of the last 8 answers, over the words answered"},
-    };
-    for (int c = 0; c < STATS_COLUMNS; c++) {
-        GtkWidget *label = gtk_label_new(columns[c][0]);
-        gtk_widget_add_css_class(label, "dim-label");
-        gtk_widget_set_tooltip_text(label, columns[c][1]);
-        gtk_label_set_xalign(GTK_LABEL(label), 1.0f);
-        gtk_grid_attach(GTK_GRID(grid), label, c + 1, 0, 1, 1);
-    }
-    for (int r = 0; r < STATS_ROWS; r++) {
-        GtkWidget *label = gtk_label_new(rows[r][0]);
-        gtk_widget_set_tooltip_text(label, rows[r][1]);
-        gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
-        gtk_grid_attach(GTK_GRID(grid), label, 0, r + 1, 1, 1);
-        for (int c = 0; c < STATS_COLUMNS; c++) {
-            app->stats_cells[r][c] = gtk_label_new(NULL);
-            gtk_widget_add_css_class(app->stats_cells[r][c], "numeric");
-            gtk_label_set_xalign(GTK_LABEL(app->stats_cells[r][c]), 1.0f);
-            gtk_grid_attach(GTK_GRID(grid), app->stats_cells[r][c], c + 1, r + 1, 1, 1);
-        }
-    }
-    gtk_box_append(GTK_BOX(panel), grid);
-
-    app->pair_label = gtk_label_new(NULL);
-    gtk_widget_add_css_class(app->pair_label, "dim-label");
-    gtk_label_set_xalign(GTK_LABEL(app->pair_label), 0.0f);
-    gtk_label_set_ellipsize(GTK_LABEL(app->pair_label), PANGO_ELLIPSIZE_END);
-    gtk_box_append(GTK_BOX(panel), app->pair_label);
-    return panel;
-}
-
-/* The queue changed: its progress keys must be computed again. */
-static void queue_changed(App *app)
-{
-    g_clear_pointer(&app->list_keys, g_ptr_array_unref);
 }
 
 /* Horizontal bars, one per in-session score from 8/8 at the top to 0/8 at the bottom, red to
@@ -583,17 +408,6 @@ static void on_answer(GtkEntry *entry, gpointer user_data)
     char *feedback;
     char *pair = format_pair(word);
 
-    app->session_answers++;
-    app->session_correct += found != NULL;
-    char *asked = g_strjoin("\x1f", word->source_language, word->target_language, word->source,
-                            word->target, NULL);
-    if (g_hash_table_contains(app->session_words, asked))
-        g_free(asked);
-    else
-        g_hash_table_insert(app->session_words, asked,
-                            word_new(word->source_language, word->target_language, word->source,
-                                     word->target, word->note));
-
     if (found == word) {
         feedback = g_strdup_printf("CORRECT! %s%s%s", pair, word->note ? "\nNote: " : "",
                                    word->note ? word->note : "");
@@ -645,7 +459,6 @@ static void apply_filter(App *app)
             word->history = progress_word_history(app->progress, word) & SEED_MASK;
         g_ptr_array_add(app->list->words, word);
     }
-    queue_changed(app);
     const double fractions[PROGRESS_GROUP_COUNT] = {
         [PROGRESS_REVERSE] = reverse_percent / 100.0,
         [PROGRESS_OTHER] = other_percent / 100.0,
@@ -1158,7 +971,6 @@ static void on_delete_clicked(GtkButton *button, gpointer user_data)
         return;
     Word *word = g_ptr_array_steal_index(app->list->words, 0);
     g_ptr_array_remove(app->all->words, word);
-    queue_changed(app);
     show_score(app);
     show_current_word(app);
 }
@@ -1290,7 +1102,6 @@ static void on_progress_edited(gpointer data, const ProgressItem *before, const 
     if (word == NULL)
         return;
     word_set_text(word, after->source, after->target, after->note);
-    queue_changed(app);
     refresh_word_label(app);
 }
 
@@ -1304,12 +1115,9 @@ static void on_progress_removed(gpointer data, const ProgressItem *item)
     gboolean was_current = wordlist_current(app->list) == word;
     g_ptr_array_remove(app->list->words, word);
     g_ptr_array_remove(app->all->words, word);
-    queue_changed(app);
     show_score(app);
     if (was_current)
         show_current_word(app);
-    else
-        show_stats(app);
 }
 
 /* Makes the word the current one, loading it first and switching the language filter to it if
@@ -1333,7 +1141,6 @@ static void on_progress_bumped(gpointer data, const ProgressItem *item)
 
     g_ptr_array_remove(app->list->words, word);
     g_ptr_array_insert(app->list->words, 0, word);
-    queue_changed(app);
     show_score(app);
     show_current_word(app);
 }
@@ -1407,13 +1214,9 @@ static void app_free(gpointer data)
     App *app = data;
     if (app->save_timer != 0)
         g_source_remove(app->save_timer);
-    if (app->stats_idle != 0)
-        g_source_remove(app->stats_idle);
     wordlist_free(app->list);
     wordlist_free(app->all);
     g_hash_table_unref(app->excluded_source);
-    g_hash_table_unref(app->session_words);
-    queue_changed(app);
     progress_free(app->progress);
     settings_free(app->settings);
     g_free(app);
@@ -1427,7 +1230,6 @@ static App *build_window(GtkApplication *gtk_app)
     app->list->words = g_ptr_array_new();
     app->all = wordlist_new();
     app->excluded_source = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    app->session_words = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)word_free);
     app->progress = progress_new();
     app->save_timer = g_timeout_add_seconds(30, on_save_timer, app);
     app->settings = settings_new();
@@ -1471,8 +1273,6 @@ static App *build_window(GtkApplication *gtk_app)
     GtkWidget *modes = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_top(modes, 24);
     gtk_widget_set_margin_bottom(modes, 24);
-    gtk_box_append(GTK_BOX(modes), stats_panel(app));
-    gtk_box_append(GTK_BOX(modes), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     gtk_box_append(GTK_BOX(modes), gtk_label_new("Test modes"));
     for (int i = 0; i < MODE_COUNT; i++) {
         app->mode_check[i] = gtk_check_button_new_with_label(mode_labels[i]);
