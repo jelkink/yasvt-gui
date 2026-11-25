@@ -18,8 +18,8 @@ The order of words during a session works exactly as the user wants. Do not modi
 
 Keep the two kinds of history separate:
 
-- **In-session score** (`Word.history`): starts at 0 every run and drives the queue. Never seed it from saved progress.
-- **Persistent progress** (`src/progress.c`, `progress.txt`): only used for the *initial* order after opening a file, starting without a file, **Reverse**, or a filter change. It must never influence the order once the session is running.
+- **In-session score** (`Word.history`): drives the queue. In `apply_filter()`, each word not yet answered this session (`!tested`) is seeded with its saved history with the three oldest bits cleared (`SEED_MASK`), so a well-known word goes to the tail after three correct answers and a new word starts at 0. Answers in the session update it only through `word_update_score()`; a wrong answer does not clear the seed.
+- **Persistent progress** (`src/progress.c`, `progress.txt`): only used for the *initial* order and that seed, after opening a file, starting without a file, **Reverse**, or a filter change. It must never influence the order once the session is running.
 - That initial order (`progress_shuffle`) mixes four groups at fixed rates (`--reverse`, `--other`, `--new`; practised takes the rest): practised in this direction, practised only in the reverse direction, sharing a text with an answered entry in another pair (`practised_texts`), and new.
 - Editor **Bump** only moves the word to the head of the queue (loading it if needed). It must not mark the entry or affect the initial order: answering it records progress like any answer, which is enough.
 - Progress entries also keep a history per skill (reading or listening, `ProgressSkill`), recorded with each answer. It only biases which test mode `pick_mode()` chooses, never the order.

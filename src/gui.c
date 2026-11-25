@@ -562,13 +562,21 @@ static gboolean passes_filter(const App *app, const Word *word)
            word->target_language == app->typed_language;
 }
 
+/* Words not answered yet this session start with their five most recent saved results as
+ * in-session score, the three oldest bits cleared: a word known well goes to the back of the queue
+ * after three correct answers, new words start from zero. */
+#define SEED_MASK 0x1F
+
 static void apply_filter(App *app)
 {
     g_ptr_array_set_size(app->list->words, 0);
     for (guint i = 0; i < app->all->words->len; i++) {
         Word *word = g_ptr_array_index(app->all->words, i);
-        if (passes_filter(app, word))
-            g_ptr_array_add(app->list->words, word);
+        if (!passes_filter(app, word))
+            continue;
+        if (!word->tested)
+            word->history = progress_word_history(app->progress, word) & SEED_MASK;
+        g_ptr_array_add(app->list->words, word);
     }
     queue_changed(app);
     const double fractions[PROGRESS_GROUP_COUNT] = {

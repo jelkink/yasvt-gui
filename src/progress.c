@@ -317,6 +317,12 @@ gboolean progress_skill_accuracy(const Progress *progress, const Word *word, Pro
     return TRUE;
 }
 
+guint8 progress_word_history(const Progress *progress, const Word *word)
+{
+    const Entry *entry = find_entry(progress, word);
+    return entry != NULL ? entry->history : 0;
+}
+
 static double accuracy(const Entry *entry)
 {
     int correct = 0;
