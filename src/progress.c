@@ -13,6 +13,11 @@
 #define EASE_MAX 3.0
 #define EASE_STEP_UP 0.05
 #define EASE_STEP_DOWN 0.2
+#define EASE_STEP_HARD 0.05
+#define PERIOD_SECONDS (8 * 3600)
+#define GROWTH_SECONDS (16 * 3600) /* the interval grows at most once in this time */
+#define PASS_SCORE 0.75 /* period scores from here on let the interval grow */
+#define FAIL_SCORE 0.5  /* below this the interval is reset to a day */
 #define KNOWN_INTERVAL_DAYS 8.0
 
 typedef struct {
@@ -22,6 +27,13 @@ typedef struct {
     gint64 last_seen;
     double interval; /* days after which the word counts as due again */
     double ease;     /* growth factor of the interval; lower for words that keep going wrong */
+    gint64 anchor;   /* when the interval was last set to a new value, as of period_start */
+    /* Interval and ease are judged per period of at most 8 hours from its first answer, on all
+     * answers in it; these are the counts and the interval and ease when the period started
+     * (period_interval 0 for the word's first period). */
+    gint64 period_start; /* 0 when no period was started */
+    guint period_answers, period_correct;
+    double period_interval, period_ease;
     char *source_language;
     char *target_language;
     char *source;
@@ -117,8 +129,8 @@ static void load(Progress *progress)
         guint count = g_strv_length(fields);
 
         /* Numbers first, then the five texts. Older files lack the later numbers: ease (since
-         * 4 numbers), an unused one (since 5, written as 0) and history and count per skill
-         * (since 9). */
+         * 4 numbers), the period start (since 5, earlier written as 0), history and count per
+         * skill (since 9), and the anchor and the rest of the period (since 14). */
         guint numbers = count >= 8 ? count - 5 : 0;
         unsigned long long history = numbers > 0 ? g_ascii_strtoull(fields[0], NULL, 10) : 0;
         double interval = numbers > 0 ? g_ascii_strtod(fields[2], NULL) : 0.0;
@@ -136,6 +148,16 @@ static void load(Progress *progress)
         for (int s = 0; numbers > 8 && s < PROGRESS_SKILL_COUNT; s++) {
             entry->skill_history[s] = (guint8)MIN(g_ascii_strtoull(fields[5 + 2 * s], NULL, 10), 255);
             entry->skill_count[s] = (guint8)MIN(g_ascii_strtoull(fields[6 + 2 * s], NULL, 10), 8);
+        }
+        if (numbers > 13) {
+            entry->period_start = g_ascii_strtoll(fields[4], NULL, 10);
+            entry->anchor = g_ascii_strtoll(fields[9], NULL, 10);
+            entry->period_answers = (guint)g_ascii_strtoull(fields[10], NULL, 10);
+            entry->period_correct = (guint)g_ascii_strtoull(fields[11], NULL, 10);
+            entry->period_interval = g_ascii_strtod(fields[12], NULL);
+            entry->period_ease = CLAMP(g_ascii_strtod(fields[13], NULL), EASE_MIN, EASE_MAX);
+        } else {
+            entry->anchor = entry->last_seen;
         }
         entry->source_language = unescape(fields[numbers]);
         entry->target_language = unescape(fields[numbers + 1]);
@@ -165,14 +187,18 @@ static void save(Progress *progress)
         const Entry *entry = value;
         char *fields[5] = {escape(entry->source_language), escape(entry->target_language),
                            escape(entry->source), escape(entry->target), escape(entry->note)};
-        g_string_append_printf(text, "%u\t%lld\t%g\t%g\t%u\t%u\t%u\t%u\t%u\t%s\t%s\t%s\t%s\t%s\n",
+        g_string_append_printf(text,
+                               "%u\t%lld\t%g\t%g\t%lld\t%u\t%u\t%u\t%u\t%lld\t%u\t%u\t%g\t%g\t"
+                               "%s\t%s\t%s\t%s\t%s\n",
                                entry->history, (long long)entry->last_seen, entry->interval,
-                               entry->ease, 0u,
+                               entry->ease, (long long)entry->period_start,
                                entry->skill_history[PROGRESS_SKILL_READING],
                                entry->skill_count[PROGRESS_SKILL_READING],
                                entry->skill_history[PROGRESS_SKILL_LISTENING],
-                               entry->skill_count[PROGRESS_SKILL_LISTENING], fields[0], fields[1],
-                               fields[2], fields[3], fields[4]);
+                               entry->skill_count[PROGRESS_SKILL_LISTENING],
+                               (long long)entry->anchor, entry->period_answers,
+                               entry->period_correct, entry->period_interval, entry->period_ease,
+                               fields[0], fields[1], fields[2], fields[3], fields[4]);
         for (int i = 0; i < 5; i++)
             g_free(fields[i]);
     }
@@ -204,6 +230,32 @@ void progress_free(Progress *progress)
     g_free(progress);
 }
 
+/* Sets interval and ease from the answers of the current period. The score counts one extra
+ * correct answer, so a single slip is not judged as a failure. The interval only grows when it was
+ * last set two periods ago or more, so answering several times a day does not inflate it. */
+static void schedule(Entry *entry)
+{
+    double score = (entry->period_correct + 1.0) / (entry->period_answers + 1.0);
+    double before = entry->period_interval;
+    double ease = entry->period_ease;
+
+    if (before == 0.0) {
+        /* First period: whatever the score, the word should come back in the next days. */
+        entry->interval = 1.0;
+        entry->ease = ease;
+    } else if (score >= PASS_SCORE) {
+        gboolean grow = entry->period_start - entry->anchor >= GROWTH_SECONDS;
+        entry->interval = grow ? MIN(MAX(before * ease, 1.0), MAX_INTERVAL_DAYS) : before;
+        entry->ease = grow ? MIN(ease + EASE_STEP_UP, EASE_MAX) : ease;
+    } else if (score >= FAIL_SCORE) {
+        entry->interval = before;
+        entry->ease = MAX(ease - EASE_STEP_HARD, EASE_MIN);
+    } else {
+        entry->interval = 1.0;
+        entry->ease = MAX(ease - EASE_STEP_DOWN, EASE_MIN);
+    }
+}
+
 void progress_record(Progress *progress, const Word *word, ProgressSkill skill, gboolean correct)
 {
     char *key = word_key(word);
@@ -219,18 +271,18 @@ void progress_record(Progress *progress, const Word *word, ProgressSkill skill, 
     }
     entry_set_word(entry, word);
 
-    /* Interval and ease only change once per day, however often the word is answered. */
-    gboolean new_day = entry->last_seen == 0 || (now - entry->last_seen) >= SECONDS_PER_DAY;
-    if (!correct) {
-        entry->interval = 1.0;
-        if (new_day)
-            entry->ease = MAX(entry->ease - EASE_STEP_DOWN, EASE_MIN);
-    } else if (entry->last_seen == 0) {
-        entry->interval = 1.0;
-    } else if (new_day) {
-        entry->interval = MIN(MAX(entry->interval * entry->ease, 1.0), MAX_INTERVAL_DAYS);
-        entry->ease = MIN(entry->ease + EASE_STEP_UP, EASE_MAX);
+    if (entry->period_start == 0 || now - entry->period_start >= PERIOD_SECONDS) {
+        if (entry->period_start != 0 && entry->interval != entry->period_interval)
+            entry->anchor = entry->period_start;
+        entry->period_start = now;
+        entry->period_answers = 0;
+        entry->period_correct = 0;
+        entry->period_interval = entry->last_seen == 0 ? 0.0 : entry->interval;
+        entry->period_ease = entry->ease;
     }
+    entry->period_answers++;
+    entry->period_correct += correct ? 1 : 0;
+    schedule(entry);
 
     entry->history = (guint8)((entry->history << 1) | (correct ? 1 : 0));
     entry->skill_history[skill] = (guint8)((entry->skill_history[skill] << 1) | (correct ? 1 : 0));
@@ -764,6 +816,10 @@ void progress_reset(Progress *progress, const char *key)
     entry->last_seen = 0;
     entry->interval = 1.0;
     entry->ease = EASE_DEFAULT;
+    entry->anchor = 0;
+    entry->period_start = 0;
+    entry->period_answers = 0;
+    entry->period_correct = 0;
     save(progress);
 }
 
