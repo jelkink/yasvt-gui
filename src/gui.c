@@ -57,6 +57,9 @@ typedef struct {
     guint session_correct;
     GHashTable *session_words; /* languages and texts -> copy of each word asked this session */
     guint stats_idle;
+    GtkWidget *selected_label;
+    GtkWidget *score_chart;
+    guint score_counts[9]; /* words in the queue per in-session score, 0 to 8 correct of 8 */
 } App;
 
 static const char *const mode_labels[MODE_COUNT] = {
@@ -87,7 +90,8 @@ static const char *const style_sheet =
     ".answer { font-size: 1.6em; }"
     ".feedback { font-size: 1.3em; }"
     ".score { font-size: 1.15em; }"
-    ".stats-session { font-size: 1.1em; }";
+    ".stats-session { font-size: 1.1em; }"
+    ".selected-count { font-size: 3em; font-weight: bold; }";
 
 /* The language name as shown to the user: "esperanto" becomes "Esperanto". */
 static char *language_title(const char *language)
@@ -470,8 +474,71 @@ static void queue_changed(App *app)
     g_clear_pointer(&app->list_keys, g_ptr_array_unref);
 }
 
+/* Horizontal bars, one per in-session score from 8/8 at the top to 0/8 at the bottom, red to
+ * green, each with its number of words. */
+static void draw_score_chart(GtkDrawingArea *area, cairo_t *cr, int width, int height,
+                             gpointer user_data)
+{
+    App *app = user_data;
+    GtkWidget *widget = GTK_WIDGET(area);
+    guint max = 1;
+    for (int k = 0; k <= 8; k++)
+        max = MAX(max, app->score_counts[k]);
+
+    GdkRGBA color;
+    gtk_widget_get_color(widget, &color);
+    PangoLayout *layout = gtk_widget_create_pango_layout(widget, "8/8");
+    int label_width, text_height;
+    pango_layout_get_pixel_size(layout, &label_width, &text_height);
+    char count[16];
+    g_snprintf(count, sizeof count, "%u", max);
+    pango_layout_set_text(layout, count, -1);
+    int count_width;
+    pango_layout_get_pixel_size(layout, &count_width, NULL);
+
+    double row = height / 9.0;
+    double bar_x = label_width + 6.0;
+    double bar_space = MAX(width - bar_x - count_width - 6.0, 0.0);
+    for (int k = 8; k >= 0; k--) {
+        double y = (8 - k) * row;
+        double text_y = y + (row - text_height) / 2.0;
+        char text[8];
+        g_snprintf(text, sizeof text, "%d/8", k);
+        pango_layout_set_text(layout, text, -1);
+        int w;
+        pango_layout_get_pixel_size(layout, &w, NULL);
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_move_to(cr, label_width - w, text_y);
+        pango_cairo_show_layout(cr, layout);
+
+        double length = bar_space * app->score_counts[k] / max;
+        float r, g, b;
+        gtk_hsv_to_rgb(k / 24.0f, 0.7f, 0.8f, &r, &g, &b);
+        cairo_set_source_rgb(cr, r, g, b);
+        cairo_rectangle(cr, bar_x, y + row * 0.15, length, row * 0.7);
+        cairo_fill(cr);
+
+        g_snprintf(text, sizeof text, "%u", app->score_counts[k]);
+        pango_layout_set_text(layout, text, -1);
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_move_to(cr, bar_x + length + 4.0, text_y);
+        pango_cairo_show_layout(cr, layout);
+    }
+    g_object_unref(layout);
+}
+
 static void show_score(App *app)
 {
+    memset(app->score_counts, 0, sizeof app->score_counts);
+    for (guint i = 0; i < app->list->words->len; i++) {
+        const Word *word = g_ptr_array_index(app->list->words, i);
+        app->score_counts[(int)(word_average_score(word) * 8.0 + 0.5)]++;
+    }
+    char *count = g_strdup_printf("%u", app->list->words->len);
+    gtk_label_set_text(GTK_LABEL(app->selected_label), count);
+    g_free(count);
+    gtk_widget_queue_draw(app->score_chart);
+
     char *text = g_strdup_printf("Score: %.1f%% (%.1f%% of those tested)",
                                  wordlist_score(app->list), wordlist_score_tested(app->list));
     gtk_label_set_text(GTK_LABEL(app->score_label), text);
@@ -1425,6 +1492,30 @@ static App *build_window(GtkApplication *gtk_app)
     g_signal_connect(traditional, "toggled", G_CALLBACK(on_script_toggled), app);
     gtk_box_append(GTK_BOX(modes), simplified);
     gtk_box_append(GTK_BOX(modes), traditional);
+
+    /* At the bottom: the number of words selected and how their in-session scores are spread. */
+    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_vexpand(spacer, TRUE);
+    gtk_box_append(GTK_BOX(modes), spacer);
+    gtk_box_append(GTK_BOX(modes), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    app->selected_label = gtk_label_new(NULL);
+    gtk_widget_add_css_class(app->selected_label, "selected-count");
+    gtk_widget_add_css_class(app->selected_label, "numeric");
+    gtk_widget_set_tooltip_text(app->selected_label,
+                                "Words being practised now, after the language filter");
+    gtk_box_append(GTK_BOX(modes), app->selected_label);
+    GtkWidget *selected_caption = gtk_label_new("words selected");
+    gtk_widget_add_css_class(selected_caption, "dim-label");
+    gtk_box_append(GTK_BOX(modes), selected_caption);
+    app->score_chart = gtk_drawing_area_new();
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(app->score_chart), 9 * 18);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(app->score_chart), draw_score_chart, app, NULL);
+    gtk_widget_set_margin_top(app->score_chart, 6);
+    gtk_widget_set_tooltip_text(app->score_chart,
+                                "Selected words by in-session score: correct of the last 8 answers, "
+                                "starting from your saved results. Words at 8/8 have gone to the "
+                                "back of the queue.");
+    gtk_box_append(GTK_BOX(modes), app->score_chart);
 
     /* Shown flag → typed flag, and a coloured badge for the kind of exercise. */
     app->source_flag = flag_new(72);
