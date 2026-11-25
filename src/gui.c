@@ -527,12 +527,14 @@ static void on_answer(GtkEntry *entry, gpointer user_data)
                                      word->target, word->note));
 
     if (found == word) {
-        feedback = g_strdup_printf("CORRECT! %s", pair);
+        feedback = g_strdup_printf("CORRECT! %s%s%s", pair, word->note ? "\nNote: " : "",
+                                   word->note ? word->note : "");
         word_update_score(word, TRUE);
         progress_record(app->progress, word, mode_skill(app->mode), TRUE);
         speak_answer(app, word, TRUE);
     } else if (found != NULL) {
-        feedback = g_strdup_printf("CORRECT! Although I was looking for: %s", pair);
+        feedback = g_strdup_printf("CORRECT! Although I was looking for: %s%s%s", pair,
+                                   word->note ? "\nNote: " : "", word->note ? word->note : "");
         word_update_score(found, TRUE);
         progress_record(app->progress, found, mode_skill(app->mode), TRUE);
         speak_answer(app, found, TRUE);
