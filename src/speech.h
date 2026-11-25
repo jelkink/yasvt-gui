@@ -13,6 +13,9 @@ gboolean speech_say(const char *text, const char *language, GError **error);
 /* Queues a word after whatever is playing; unsupported languages are ignored. */
 void speech_append(const char *text, const char *language);
 
+/* Queues a short sound that marks a wrong answer. */
+void speech_append_wrong(void);
+
 void speech_stop(void);
 
 #endif

@@ -498,6 +498,7 @@ static void speak_answer(const App *app, const Word *word, gboolean correct)
             speech_append(word->source, word->source_language);
         return;
     }
+    speech_append_wrong();
     if (audible(app, word->source_language))
         speech_append(word->source, word->source_language);
     if (audible(app, word->target_language))

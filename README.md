@@ -100,7 +100,7 @@ Besides the overall record, each word keeps your last 8 results separately for *
 
 ## Audio
 
-Clips are downloaded from Google Translate TTS with `curl` and played with `mpv`. They are cached in `~/.cache/yasvt-gui/`, so each word is only downloaded once. Audio needs an internet connection the first time a word is played. After a correct answer the word you typed is read out; after a wrong answer both words are, one after the other. Languages marked as native under **Settings** are not read out automatically, and the hear modes are not used for them. The **Speak** button always plays the current word.
+Clips are downloaded from Google Translate TTS with `curl` and played with `mpv`. They are cached in `~/.cache/yasvt-gui/`, so each word is only downloaded once. Audio needs an internet connection the first time a word is played. After a correct answer the word you typed is read out; after a wrong answer a short low beep plays first, then both words are read out, one after the other. Languages marked as native under **Settings** are not read out automatically, and the hear modes are not used for them. The **Speak** button always plays the current word.
 
 ## Files
 

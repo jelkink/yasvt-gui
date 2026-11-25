@@ -1,4 +1,6 @@
 #include <gio/gio.h>
+#include <math.h>
+#include <string.h>
 
 #include "speech.h"
 
@@ -121,6 +123,56 @@ void speech_append(const char *text, const char *language)
     g_free(hash);
     g_free(dir);
 
+    if (current == NULL)
+        start_next();
+}
+
+/* A short falling two-tone beep as 16-bit mono WAV, written to the cache once. */
+static char *wrong_sound_file(void)
+{
+    char *file = g_build_filename(g_get_user_cache_dir(), "yasvt-gui", "wrong-1.wav", NULL);
+    if (g_file_test(file, G_FILE_TEST_EXISTS))
+        return file;
+
+    enum { RATE = 22050, TONE = RATE * 12 / 100, SAMPLES = 2 * TONE, FADE = RATE / 200 };
+    const double frequencies[2] = {440.0, 330.0};
+    guint8 *data = g_malloc(44 + 2 * SAMPLES);
+    guint32 header[11];
+    memcpy(&header[0], "RIFF", 4);
+    header[1] = GUINT32_TO_LE(36 + 2 * SAMPLES);
+    memcpy(&header[2], "WAVEfmt ", 8);
+    header[4] = GUINT32_TO_LE(16);
+    header[5] = GUINT32_TO_LE(1 | 1 << 16);        /* PCM, mono */
+    header[6] = GUINT32_TO_LE(RATE);
+    header[7] = GUINT32_TO_LE(RATE * 2);
+    header[8] = GUINT32_TO_LE(2 | 16 << 16);       /* block size, bits per sample */
+    memcpy(&header[9], "data", 4);
+    header[10] = GUINT32_TO_LE(2 * SAMPLES);
+    memcpy(data, header, 44);
+
+    for (int i = 0; i < SAMPLES; i++) {
+        int t = i % TONE;
+        double envelope = MIN(1.0, MIN(t, TONE - 1 - t) / (double)FADE);
+        double value = 0.3 * envelope * sin(2.0 * G_PI * frequencies[i / TONE] * t / RATE);
+        gint16 sample = GINT16_TO_LE((gint16)(value * 32767.0));
+        memcpy(data + 44 + 2 * i, &sample, 2);
+    }
+
+    char *dir = g_path_get_dirname(file);
+    g_mkdir_with_parents(dir, 0700);
+    g_file_set_contents(file, (const char *)data, 44 + 2 * SAMPLES, NULL);
+    g_free(dir);
+    g_free(data);
+    return file;
+}
+
+void speech_append_wrong(void)
+{
+    Item *item = g_new0(Item, 1);
+    item->file = wrong_sound_file();
+    item->text = g_strdup("");
+    item->code = "";
+    g_queue_push_tail(&pending, item);
     if (current == NULL)
         start_next();
 }
