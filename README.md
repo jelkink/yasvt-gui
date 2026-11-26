@@ -88,9 +88,19 @@ After that, the order during the session follows the in-session score: a word yo
 
 The progress file is plain text, one word per line. Deleting it resets all progress.
 
+[docs/spacing.md](docs/spacing.md) explains both levels of spacing, within and between sessions, in more detail and how they work together.
+
 ### Reading and listening
 
 Besides the overall record, each word keeps your last 8 results separately for **reading** (the word is shown: **Translate**, **Type the word**) and **listening** (the word is heard: **Hear and translate**, **Hear and type**). When a word comes up, the mode is chosen at random among the ticked ones, but the skill you know worse for that word comes up more often, and a skill you have never practised for it the most. Two equally known skills come up equally often.
+
+### Notes
+
+The progress file also keeps the note of each word, but this note follows your practice rather than any one file:
+
+- **While you practise a list, you see that list's note.** The note shown after an answer comes from the word as it was loaded, not from the progress file.
+- **The stored note is the note from where you last practised the word.** When a word is first loaded, its note is stored. Opening another file with the same word pair does not change it, but each time you answer the word, the stored note is replaced by the note in the list you are practising. If that list has no note for the word, the stored note is removed.
+- **The stored note only appears in Edit progress, and when you practise without opening a file** (the words then come from the progress file). Editing a note in Edit progress also changes it for the loaded word in the running session, but not in the file it came from.
 
 ### Statistics and editing
 
