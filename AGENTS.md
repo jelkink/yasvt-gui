@@ -6,6 +6,7 @@ GTK 4 vocabulary trainer in C, ported from yasvt-python. See [README.md](README.
 
 - `make` builds `build/yasvt-gui`. The code must compile without warnings (`-Wall -Wextra`).
 - No test suite. To test the GUI offscreen, run `gtk4-broadwayd :5`, then a small harness that `#include`s `src/gui.c` with `GDK_BACKEND=broadway BROADWAY_DISPLAY=:5`.
+- The app is single-instance (`org.yasvt.gui`): if the user's yasvt-gui is running, a harness silently hands its files to it over D-Bus, which loads them there and registers them in the user's real progress. A harness must include `<gtk/gtk.h>` and then `#define gtk_application_new(id, flags) gtk_application_new(id, (flags) | G_APPLICATION_NON_UNIQUE)` before including `src/gui.c`.
 - Point `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` at temporary directories so the user's real progress, settings and audio cache are never touched.
 
 ## Do not change the in-session sequencing

@@ -19,7 +19,7 @@ While lead by Jos Dornschneider-Elkink, the code is written by AI.
 - Pinyin shown automatically for Chinese words.
 - Chinese is stored as simplified characters, so files may freely mix simplified and traditional. Use the **Chinese characters** switch on the right to display simplified or traditional (remembered between sessions). Typed answers are accepted in either script.
 - Arabic answers are accepted with or without vowel marks (harakat, shadda, sukun), whether or not the word in the file has them. The word is still shown with the marks the file gives it.
-- Buttons: **Speak** (play the current word), **Reverse**, **Shuffle**, **Print list** (with scores), **Clear score** (current word), **Delete word** (for this run only).
+- Buttons: **Speak** (play the current word), **Reverse**, **Shuffle**, **Print list** (with scores), **Clear score** (current word), **Skip previous** (leave out the word you just answered for the rest of this run; it stays in your files and progress).
 
 ## Requirements
 

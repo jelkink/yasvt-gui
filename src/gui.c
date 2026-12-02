@@ -37,6 +37,8 @@ typedef struct {
     GtkWidget *entry;
     GtkWidget *feedback_label;
     GtkWidget *score_label;
+    GtkWidget *skip_button;
+    Word *previous; /* the word answered last, for Skip previous; not owned, NULL when gone */
     GtkWidget *mode_check[MODE_COUNT];
     Mode mode;
     WordList *list; /* the queue: the words that pass the language filter, not owned */
@@ -397,6 +399,14 @@ static void speak_answer(const App *app, const Word *word, gboolean correct)
         speech_append(word->target, word->target_language);
 }
 
+/* Skip previous has nothing to skip until the next answer. */
+static void forget_previous(App *app)
+{
+    app->previous = NULL;
+    if (app->skip_button != NULL)
+        gtk_widget_set_sensitive(app->skip_button, FALSE);
+}
+
 static void on_answer(GtkEntry *entry, gpointer user_data)
 {
     App *app = user_data;
@@ -433,6 +443,8 @@ static void on_answer(GtkEntry *entry, gpointer user_data)
     g_free(pair);
 
     wordlist_reinsert_current(app->list);
+    app->previous = word;
+    gtk_widget_set_sensitive(app->skip_button, TRUE);
     show_score(app);
     show_current_word(app);
 }
@@ -828,6 +840,7 @@ static void load_next(LoadJob *job)
 
 static void load_paths(App *app, const char *const *paths, guint count)
 {
+    forget_previous(app);
     g_ptr_array_set_size(app->list->words, 0);
     g_ptr_array_set_size(app->all->words, 0);
     g_hash_table_remove_all(app->excluded_source);
@@ -963,16 +976,28 @@ static void on_clear_clicked(GtkButton *button, gpointer user_data)
     show_score(app);
 }
 
-static void on_delete_clicked(GtkButton *button, gpointer user_data)
+/* Removes the word answered last from this run; the files and the progress keep it. */
+static void on_skip_clicked(GtkButton *button, gpointer user_data)
 {
     (void)button;
     App *app = user_data;
-    if (app->list->words->len == 0)
+    Word *word = app->previous;
+    if (word == NULL)
         return;
-    Word *word = g_ptr_array_steal_index(app->list->words, 0);
+    forget_previous(app);
+
+    char *pair = format_pair(word);
+    char *feedback = g_strdup_printf("Skipped for this run: %s", pair);
+    gtk_label_set_text(GTK_LABEL(app->feedback_label), feedback);
+    g_free(feedback);
+    g_free(pair);
+
+    gboolean was_current = wordlist_current(app->list) == word;
+    g_ptr_array_remove(app->list->words, word);
     g_ptr_array_remove(app->all->words, word);
     show_score(app);
-    show_current_word(app);
+    if (was_current)
+        show_current_word(app);
 }
 
 static gboolean on_list_key(GtkEventControllerKey *controller, guint keyval, guint keycode,
@@ -1112,6 +1137,8 @@ static void on_progress_removed(gpointer data, const ProgressItem *item)
     if (word == NULL)
         return;
 
+    if (app->previous == word)
+        forget_previous(app);
     gboolean was_current = wordlist_current(app->list) == word;
     g_ptr_array_remove(app->list->words, word);
     g_ptr_array_remove(app->all->words, word);
@@ -1375,7 +1402,11 @@ static App *build_window(GtkApplication *gtk_app)
     add_button(buttons, "Shuffle", G_CALLBACK(on_shuffle_clicked), app);
     add_button(buttons, "Print list", G_CALLBACK(on_print_clicked), app);
     add_button(buttons, "Clear score", G_CALLBACK(on_clear_clicked), app);
-    add_button(buttons, "Delete word", G_CALLBACK(on_delete_clicked), app);
+    app->skip_button = add_button(buttons, "Skip previous", G_CALLBACK(on_skip_clicked), app);
+    gtk_widget_set_tooltip_text(app->skip_button,
+                                "Leave out the word you answered last for the rest of this run; "
+                                "it stays in your files and progress");
+    gtk_widget_set_sensitive(app->skip_button, FALSE);
 
     gtk_box_append(GTK_BOX(box), app->direction_box);
     gtk_box_append(GTK_BOX(box), app->prompt_label);
