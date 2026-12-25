@@ -85,20 +85,18 @@ The 16-hour rule lets the interval grow about once a day, whether you practise o
 
 ### The starting order
 
-After opening a file, starting without one, **Reverse**, or changing the filter, `progress_shuffle()` builds the queue from four groups:
+After opening a file, starting without one, **Reverse**, changing the filter, or pressing **Shuffle**, `progress_shuffle()` builds the queue from four groups:
 
 1. **Practised**: answered in this direction.
 2. **Reverse**: only answered in the opposite direction.
 3. **Other**: only shares a word with an entry answered in another language pair.
 4. **New**: none of the above.
 
-They are mixed at fixed rates: 25% reverse, 20% other and 25% new (`--reverse`, `--other`, `--new`), with practised taking the rest. Within the practised group, each word gets the weight
+They are mixed at rates controlled by the main-page sliders: by default 25% reverse, 20% other and 25% new (`--reverse`, `--other`, `--new`), with practised taking the rest. Within the practised group, each word gets the weight
 
 $$w = \max\!\Big(0.1,\ \tfrac12\big[(1 - \bar H) + \min(1, \tfrac{\text{days since last\_seen}}{I})\big]\Big)$$
 
 where $\bar H$ is the share of 1-bits in $H$. Poorly known and overdue words have high weights and tend to come first. Reverse and other words use $\tfrac12[(1-\bar H_\text{related}) + 1]$ of the related entry. New words are in random order. The weights get some noise, so the order is never quite the same.
-
-**Shuffle** ignores all of this and shuffles at random.
 
 ## How the two levels connect
 
