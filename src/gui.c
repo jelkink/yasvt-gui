@@ -38,6 +38,7 @@ typedef struct {
     GtkWidget *feedback_label;
     GtkWidget *score_label;
     GtkWidget *skip_button;
+    GtkWidget *shuffle_scale[3];
     Word *previous; /* the word answered last, for Skip previous; not owned, NULL when gone */
     GtkWidget *mode_check[MODE_COUNT];
     Mode mode;
@@ -460,6 +461,16 @@ static gboolean passes_filter(const App *app, const Word *word)
  * after three correct answers, new words start from zero. */
 #define SEED_MASK 0x1F
 
+static void shuffle_by_progress(App *app)
+{
+    const double fractions[PROGRESS_GROUP_COUNT] = {
+        [PROGRESS_REVERSE] = reverse_percent / 100.0,
+        [PROGRESS_OTHER] = other_percent / 100.0,
+        [PROGRESS_NEW] = new_percent / 100.0,
+    };
+    progress_shuffle(app->progress, app->list, fractions);
+}
+
 static void apply_filter(App *app)
 {
     g_ptr_array_set_size(app->list->words, 0);
@@ -471,12 +482,7 @@ static void apply_filter(App *app)
             word->history = progress_word_history(app->progress, word) & SEED_MASK;
         g_ptr_array_add(app->list->words, word);
     }
-    const double fractions[PROGRESS_GROUP_COUNT] = {
-        [PROGRESS_REVERSE] = reverse_percent / 100.0,
-        [PROGRESS_OTHER] = other_percent / 100.0,
-        [PROGRESS_NEW] = new_percent / 100.0,
-    };
-    progress_shuffle(app->progress, app->list, fractions);
+    shuffle_by_progress(app);
     show_score(app);
     show_current_word(app);
 }
@@ -961,8 +967,23 @@ static void on_shuffle_clicked(GtkButton *button, gpointer user_data)
 {
     (void)button;
     App *app = user_data;
-    wordlist_shuffle(app->list);
+    shuffle_by_progress(app);
     show_current_word(app);
+}
+
+static void on_shuffle_scale_changed(GtkRange *range, gpointer user_data)
+{
+    (void)range;
+    App *app = user_data;
+    int *percentages[] = {&reverse_percent, &other_percent, &new_percent};
+    int total = 0;
+    for (int i = 0; i < 3; i++) {
+        *percentages[i] = (int)gtk_range_get_value(GTK_RANGE(app->shuffle_scale[i]));
+        total += *percentages[i];
+    }
+    for (int i = 0; i < 3; i++)
+        gtk_adjustment_set_upper(gtk_range_get_adjustment(GTK_RANGE(app->shuffle_scale[i])),
+                                 100 - total + *percentages[i]);
 }
 
 static void on_clear_clicked(GtkButton *button, gpointer user_data)
@@ -1408,6 +1429,30 @@ static App *build_window(GtkApplication *gtk_app)
                                 "it stays in your files and progress");
     gtk_widget_set_sensitive(app->skip_button, FALSE);
 
+    GtkWidget *shuffle_options = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    const char *shuffle_labels[] = {"Reverse direction (%)", "Other pairs (%)", "New words (%)"};
+    const char *shuffle_tips[] = {
+        "Words practised only in the opposite direction",
+        "Words sharing a text with a practised word in another pair",
+        "Words not practised in any pair",
+    };
+    int percentages[] = {reverse_percent, other_percent, new_percent};
+    for (int i = 0; i < 3; i++) {
+        GtkWidget *column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_widget_set_hexpand(column, TRUE);
+        gtk_widget_set_tooltip_text(column, shuffle_tips[i]);
+        gtk_box_append(GTK_BOX(column), gtk_label_new(shuffle_labels[i]));
+        app->shuffle_scale[i] = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
+        gtk_scale_set_digits(GTK_SCALE(app->shuffle_scale[i]), 0);
+        gtk_range_set_value(GTK_RANGE(app->shuffle_scale[i]), percentages[i]);
+        gtk_box_append(GTK_BOX(column), app->shuffle_scale[i]);
+        gtk_box_append(GTK_BOX(shuffle_options), column);
+    }
+    for (int i = 0; i < 3; i++)
+        g_signal_connect(app->shuffle_scale[i], "value-changed",
+                         G_CALLBACK(on_shuffle_scale_changed), app);
+    on_shuffle_scale_changed(NULL, app);
+
     gtk_box_append(GTK_BOX(box), app->direction_box);
     gtk_box_append(GTK_BOX(box), app->prompt_label);
     gtk_box_append(GTK_BOX(box), app->word_label);
@@ -1415,6 +1460,7 @@ static App *build_window(GtkApplication *gtk_app)
     gtk_box_append(GTK_BOX(box), app->feedback_label);
     gtk_box_append(GTK_BOX(box), app->score_label);
     gtk_box_append(GTK_BOX(box), buttons);
+    gtk_box_append(GTK_BOX(box), shuffle_options);
     gtk_widget_set_hexpand(box, TRUE);
 
     GtkWidget *filters = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);

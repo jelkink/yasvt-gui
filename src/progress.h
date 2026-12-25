@@ -6,8 +6,8 @@
 #include "word.h"
 #include "wordlist.h"
 
-/* Learning progress kept across sessions in the user data directory. It only
- * influences the initial order of a freshly loaded list. */
+/* Learning progress kept across sessions in the user data directory. It influences
+ * the initial order of a list and explicit progress-aware shuffles. */
 typedef struct Progress Progress;
 
 Progress *progress_new(void);
@@ -50,7 +50,7 @@ typedef enum {
     PROGRESS_GROUP_COUNT,
 } ProgressGroup;
 
-/* Initial order: each group is ordered by itself, most due and least
+/* Progress-based order: each group is ordered by itself, most due and least
  * known first (new words at random), and the groups are mixed at rates `fractions` (0..1). The practised group's own
  * fraction is ignored: it takes what the others leave. */
 void progress_shuffle(const Progress *progress, WordList *list,

@@ -49,7 +49,7 @@ yasvt-gui [--start N] [--number N] [--reverse PCT] [--other PCT] [--new PCT] [FI
 - `--other PCT`, `-O PCT`: share of words practised only with another language in the initial order (default 20)
 - `--new PCT`, `-N PCT`: share of never-seen words in the initial order (default 25)
 
-The three shares are percentages that together may not exceed 100; words practised in their own direction take the rest (30% by default). See [Progress and word order](#progress-and-word-order).
+The three shares are percentages that together may not exceed 100; words practised in their own direction take the rest (30% by default). The sliders on the main page start at these values and can change the mix for **Shuffle** and subsequent initial orders. See [Progress and word order](#progress-and-word-order).
 
 A folder stands for all vocabulary files (`.csv`, `.tsv`, `.txt`, `.lst`) in it and its subfolders, so a folder can serve as a set of lists to practise together; hidden files and folders are skipped. Files can also be opened with the **Open…** and **Open folder…** buttons. Opening files replaces the current word list. A file that cannot be loaded is skipped, adds no words, and is named in the message. Started without files, the program continues with all words from the files you have opened before.
 
@@ -73,16 +73,15 @@ In tab-separated files, empty fields (from double tabs) are skipped and quotes a
 
 Every word you open is recorded in `~/.local/share/yasvt-gui/progress.txt`, together with your last 8 results for it, when you last answered it, and how many days it takes to become due again. The record is separate for each direction (for example Russian→English and English→Russian); pressing **Reverse** records the loaded words in the other direction too, so that both directions are available when you start without a file. It is saved every 30 seconds and when you close the program.
 
-This record only decides the **initial order** after opening a file, starting without a file, or pressing **Reverse** or changing the language filter:
+This record decides the **initial order** after opening a file, starting without a file, or pressing **Reverse** or changing the language filter, and the order when pressing **Shuffle**:
 
 - The words are split into four groups, in order of priority:
   1. **Practised**: answered before in this direction.
   2. **Reverse**: only answered in the opposite direction (Esperanto→English *domo / house* after English→Esperanto *house / domo*).
   3. **Other language**: only the same word with another language was answered (Russian→Esperanto *дом / domo* after English→Esperanto *house / domo*).
   4. **New**: none of its words was ever answered, in any direction or language pair.
-- The groups are mixed at fixed rates: by default 30% practised, 25% reverse, 20% other language and 25% new (`--reverse`, `--other`, `--new`). When a group runs out, the next group in priority order fills in.
+- The groups are mixed at rates set by the three sliders: by default 30% practised, 25% reverse, 20% other language and 25% new (`--reverse`, `--other`, `--new`). The sliders cannot add up to more than 100%; lower one to make room for another. Practised takes the remainder. Moving a slider does not reorder the current queue until **Shuffle** or another initial ordering action. When a group runs out, the next group in priority order fills in.
 - Within the practised group, words come first when they are poorly known or due again; well-known words that were seen recently go to the back. The interval before a word is due is judged per period of 8 hours (from the first answer in it), on all answers in that period together, counting one extra correct answer so that a single typo does no harm. With at least 75% correct, the interval grows (at most once in 16 hours, up to a year) by a per-word ease factor that starts at 2; between 50% and 75%, it stays the same and the ease drops a little; below 50%, the interval is reset to a day and the ease drops more, so difficult words are reviewed more often. After the first period in which a word is answered, it is always due again the next day. In the reverse and other-language groups, words come sooner the worse you know the related word. New words come in random order. Some randomness keeps the order from being predictable.
-- **Shuffle** ignores the record and shuffles completely at random.
 
 After that, the order during the session follows the in-session score: a word you answer comes back later when it is well known and sooner when it is not. The in-session score is your last 8 results for the word, but it starts from your 5 most recent saved results, with the 3 before them counted as wrong: a word you got right the last 5 times goes to the back of the queue after 3 correct answers, while a new word needs 8. **Reverse** starts the scores again from the saved results in the other direction.
 
