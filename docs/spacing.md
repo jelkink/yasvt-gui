@@ -23,12 +23,12 @@ The head of the queue is the current word. After an answer, it is put back at po
 
 $$
 i = \begin{cases}
-\lfloor s \cdot \min(40, n) \rfloor & \text{if } s < 1\\
-\text{random in } [40, n] & \text{if } s = 1
+\lfloor s \cdot \min(w, n) \rfloor & \text{if } s < 1 \text{ or } n \le w\\
+\text{random in } [w, n] & \text{if } s = 1 \text{ and } n > w
 \end{cases}
 $$
 
-where $n$ is the number of other words. So a word with score $k/8$ comes back after $5k$ other words, and a word at 8/8 goes somewhere into the back of the queue. (`wordlist_reinsert_current()` in `src/wordlist.c`.)
+where $n$ is the number of other words and $w$ is the **Repeat spacing (words)** slider (8–80, default 40). At the default, with at least 40 other words, a word with score $k/8$ comes back after $5k$ other words, and a word at 8/8 goes somewhere into the back of the queue. Changing the slider affects the next answer, not the existing queue. (`wordlist_reinsert_current()` in `src/wordlist.c`.)
 
 A 0 only stops counting once it has been shifted out, 8 answers later. So the score follows the recent answers rather than the overall ratio.
 
@@ -40,7 +40,7 @@ $$h_0 = H \mathbin{\&} 00011111$$
 
 Words already answered in this session keep their $h$ when the filter changes. **Reverse** seeds again from the other direction's history. (`SEED_MASK` in `apply_filter()`, `src/gui.c`.)
 
-| saved history $H$ | the word comes back after … for each correct answer |
+| saved history $H$ | at the default spacing, the word comes back after … for each correct answer |
 |---|---|
 | 11111111, well known | 30, 35, then the back of the queue (3 answers) |
 | 11101111, slip 4 answers ago | 25, 30, 35, then the back (4 answers) |

@@ -39,6 +39,7 @@ typedef struct {
     GtkWidget *score_label;
     GtkWidget *skip_button;
     GtkWidget *shuffle_scale[3];
+    GtkWidget *spacing_scale;
     Word *previous; /* the word answered last, for Skip previous; not owned, NULL when gone */
     GtkWidget *mode_check[MODE_COUNT];
     Mode mode;
@@ -448,7 +449,8 @@ static void on_answer(GtkEntry *entry, gpointer user_data)
     g_free(feedback);
     g_free(pair);
 
-    wordlist_reinsert_current(app->list);
+    wordlist_reinsert_current(app->list,
+                              (guint)gtk_range_get_value(GTK_RANGE(app->spacing_scale)));
     app->previous = word;
     gtk_widget_set_sensitive(app->skip_button, TRUE);
     show_score(app);
@@ -1458,6 +1460,18 @@ static App *build_window(GtkApplication *gtk_app)
         g_signal_connect(app->shuffle_scale[i], "value-changed",
                          G_CALLBACK(on_shuffle_scale_changed), app);
     on_shuffle_scale_changed(NULL, app);
+
+    GtkWidget *spacing_column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_hexpand(spacing_column, TRUE);
+    gtk_widget_set_tooltip_text(spacing_column,
+                                "Increase to repeat answered words less often; decrease for "
+                                "more frequent practice");
+    gtk_box_append(GTK_BOX(spacing_column), gtk_label_new("Repeat spacing (words)"));
+    app->spacing_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 8, 80, 1);
+    gtk_scale_set_digits(GTK_SCALE(app->spacing_scale), 0);
+    gtk_range_set_value(GTK_RANGE(app->spacing_scale), 40);
+    gtk_box_append(GTK_BOX(spacing_column), app->spacing_scale);
+    gtk_box_append(GTK_BOX(shuffle_options), spacing_column);
 
     gtk_box_append(GTK_BOX(box), app->direction_box);
     gtk_box_append(GTK_BOX(box), app->prompt_label);

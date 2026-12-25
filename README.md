@@ -85,6 +85,8 @@ This record decides the **initial order** after opening a file, starting without
 
 After that, the order during the session follows the in-session score: a word you answer comes back later when it is well known and sooner when it is not. The in-session score is your last 8 results for the word, but it starts from your 5 most recent saved results, with the 3 before them counted as wrong: a word you got right the last 5 times goes to the back of the queue after 3 correct answers, while a new word needs 8. **Reverse** starts the scores again from the saved results in the other direction.
 
+The **Repeat spacing (words)** slider controls how far answered words move back during the session. Its default is 40; lower it for more frequent repetition or raise it for less. The new value applies to the next answer without rearranging the current queue. Perfect-score words are placed randomly at or beyond this distance, or at the end if the queue is shorter. The setting lasts until the program closes and does not change the initial-order mix.
+
 The progress file is plain text, one word per line. Deleting it resets all progress.
 
 [docs/spacing.md](docs/spacing.md) explains both levels of spacing, within and between sessions, in more detail and how they work together.
