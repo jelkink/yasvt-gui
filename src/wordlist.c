@@ -5,8 +5,6 @@
 #include "csv.h"
 #include "speech.h"
 
-#define REINSERT_WINDOW 40
-
 WordList *wordlist_new(void)
 {
     WordList *list = g_new0(WordList, 1);
@@ -338,7 +336,7 @@ Word *wordlist_current(const WordList *list)
     return list->words->len > 0 ? g_ptr_array_index(list->words, 0) : NULL;
 }
 
-void wordlist_reinsert_current(WordList *list)
+void wordlist_reinsert_current(WordList *list, guint window)
 {
     if (list->words->len < 2)
         return;
@@ -348,10 +346,10 @@ void wordlist_reinsert_current(WordList *list)
     guint count = list->words->len;
     guint index;
 
-    if (score < 0.99 || count < REINSERT_WINDOW + 1)
-        index = (guint)(score * MIN(REINSERT_WINDOW, count));
+    if (score < 0.99 || count <= window)
+        index = (guint)(score * MIN(window, count));
     else
-        index = (guint)g_random_int_range(REINSERT_WINDOW, (gint)count + 1);
+        index = (guint)g_random_int_range((gint)window, (gint)count + 1);
 
     g_ptr_array_insert(list->words, (gint)index, word);
 }

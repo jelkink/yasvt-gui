@@ -45,7 +45,7 @@ void wordlist_shuffle(WordList *list);
 Word *wordlist_current(const WordList *list);
 
 /* Moves the current word back in the queue; well-known words go further back. */
-void wordlist_reinsert_current(WordList *list);
+void wordlist_reinsert_current(WordList *list, guint window);
 
 /* Returns a word with the asked source whose target matches the answer, or NULL. */
 Word *wordlist_check(const WordList *list, const char *asked, const char *answer);
