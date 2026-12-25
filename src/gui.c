@@ -50,7 +50,7 @@ typedef struct {
     Progress *progress;
     Settings *settings;
     guint save_timer;
-    GtkWidget *selected_label;
+    GtkWidget *progress_label;
     GtkWidget *score_chart;
     guint score_counts[9]; /* words in the queue per in-session score, 0 to 8 correct of 8 */
 } App;
@@ -357,13 +357,18 @@ static void draw_score_chart(GtkDrawingArea *area, cairo_t *cr, int width, int h
 static void show_score(App *app)
 {
     memset(app->score_counts, 0, sizeof app->score_counts);
+    double progress = 0.0;
     for (guint i = 0; i < app->list->words->len; i++) {
         const Word *word = g_ptr_array_index(app->list->words, i);
-        app->score_counts[(int)(word_average_score(word) * 8.0 + 0.5)]++;
+        int score = (int)(word_average_score(word) * 8.0 + 0.5);
+        app->score_counts[score]++;
+        progress += MIN(score, 5);
     }
-    char *count = g_strdup_printf("%u", app->list->words->len);
-    gtk_label_set_text(GTK_LABEL(app->selected_label), count);
-    g_free(count);
+    if (app->list->words->len > 0)
+        progress *= 100.0 / (5.0 * app->list->words->len);
+    char *percentage = g_strdup_printf("%.0f%%", progress);
+    gtk_label_set_text(GTK_LABEL(app->progress_label), percentage);
+    g_free(percentage);
     gtk_widget_queue_draw(app->score_chart);
 
     char *text = g_strdup_printf("Score: %.1f%% (%.1f%% of those tested)",
@@ -1320,20 +1325,21 @@ static App *build_window(GtkApplication *gtk_app)
     gtk_box_append(GTK_BOX(modes), simplified);
     gtk_box_append(GTK_BOX(modes), traditional);
 
-    /* At the bottom: the number of words selected and how their in-session scores are spread. */
+    /* At the bottom: progress and how the selected words' in-session scores are spread. */
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_vexpand(spacer, TRUE);
     gtk_box_append(GTK_BOX(modes), spacer);
     gtk_box_append(GTK_BOX(modes), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    app->selected_label = gtk_label_new(NULL);
-    gtk_widget_add_css_class(app->selected_label, "selected-count");
-    gtk_widget_add_css_class(app->selected_label, "numeric");
-    gtk_widget_set_tooltip_text(app->selected_label,
-                                "Words being practised now, after the language filter");
-    gtk_box_append(GTK_BOX(modes), app->selected_label);
-    GtkWidget *selected_caption = gtk_label_new("words selected");
-    gtk_widget_add_css_class(selected_caption, "dim-label");
-    gtk_box_append(GTK_BOX(modes), selected_caption);
+    app->progress_label = gtk_label_new(NULL);
+    gtk_widget_add_css_class(app->progress_label, "selected-count");
+    gtk_widget_add_css_class(app->progress_label, "numeric");
+    gtk_widget_set_tooltip_text(app->progress_label,
+                                "Average progress for selected words, with five correct results "
+                                "per word counting as 100%");
+    gtk_box_append(GTK_BOX(modes), app->progress_label);
+    GtkWidget *progress_caption = gtk_label_new("progress");
+    gtk_widget_add_css_class(progress_caption, "dim-label");
+    gtk_box_append(GTK_BOX(modes), progress_caption);
     app->score_chart = gtk_drawing_area_new();
     gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(app->score_chart), 9 * 18);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(app->score_chart), draw_score_chart, app, NULL);
